@@ -77,7 +77,6 @@ try {
       ),
     id,
   );
-  await page.evaluate(() => app.plugins.getPlugin('thingsmd').repeating.tick());
   let all = await records(),
     t = all.find((t) => t.meta.id === id),
     copy = all.find((t) => t.meta.repeatSource === id);
@@ -150,10 +149,8 @@ try {
     id,
   );
   await page.evaluate(async () => {
-    const p = app.plugins.getPlugin('thingsmd');
     const v = app.workspace.activeLeaf.view;
     if (v.taskDraft) await v.finishTask();
-    await p.repeating.tick();
   });
   all = await records();
   assert.equal(all.filter((t) => t.meta.repeatSource === id).length, 3);
@@ -164,7 +161,7 @@ try {
     await app.plugins.enablePlugin(id);
   });
   assert.equal((await records()).filter((t) => t.meta.repeatSource === id).length, 3);
-  // Completion-based rules also work through the native Markdown cards.
+  // Completion-based occurrences are projected on load and saved on first edit.
   const completion = await page.evaluate(
     async ({ title, note }) => {
       const p = app.plugins.getPlugin('thingsmd');
@@ -210,21 +207,116 @@ try {
     },
     { title, note },
   );
-  const nativeCopy = active.locator(
-    `.ot-native .ot-task[data-task-id="${completion.copy}"]:visible`,
+  // Reading a calculated copy must leave both the task folder and the containing note alone.
+  const activeCopy = active.locator(`.ot-task[data-task-id="${completion.copy}"]`);
+  const exists = () =>
+    page.evaluate(async (id) => {
+      const p = app.plugins.getPlugin('thingsmd');
+      return app.vault.adapter.exists(p.settings.tasksFolder + '/' + id + '.md');
+    }, completion.copy);
+  const readSources = () =>
+    page.evaluate(
+      async ({ id, note }) => {
+        const p = app.plugins.getPlugin('thingsmd');
+        return Promise.all([
+          p.readTask(p.settings.tasksFolder + '/' + id + '.md'),
+          app.vault.adapter.read(note),
+        ]);
+      },
+      { ...completion, note },
+    );
+  // Seed the Markdown layout written by 0.8.5 directly. An upgrade must accept
+  // the saved copy even when the synced template still points at its date.
+  const legacy = await page.evaluate(
+    async ({ title, note }) => {
+      const p = app.plugins.getPlugin('thingsmd');
+      const paths = [];
+      const series = [];
+      for (const mode of ['regular', 'completion']) {
+        const id = crypto.randomUUID(),
+          epoch = crypto.randomUUID();
+        const copy = `repeat-${id}-${epoch}-2020-06-01`;
+        const templatePath = `${p.settings.tasksFolder}/${id}.md`;
+        const copyPath = `${p.settings.tasksFolder}/${copy}.md`;
+        const cursor =
+          mode === 'regular' ? '  next: 2020-06-01' : `  next: null\n  waitingFor: ${copy}`;
+        const header = `---\ntype: thingsmd-task\ntitle: ${title} legacy ${mode}\n`;
+        await app.vault.create(
+          templatePath,
+          header +
+            `id: ${id}\nstatus: todo\nrepeat:\n  mode: ${mode}\n  epoch: ${epoch}\n  unit: week\n  interval: 1\n  anchor: 2020-06-01\n${cursor}\n  lastCopy: ${copy}\n  end: 2020-06-08\n  on:\n    - weekday: 1\n  deadline: false\n  leadDays: 0\n---\n`,
+        );
+        await app.vault.create(
+          copyPath,
+          header +
+            `id: ${copy}\nrepeatSource: ${id}\nrepeatEpoch: ${epoch}\nrepeatDate: 2020-06-01\nwhen: 2020-06-03\nstatus: done\ncompleted: 2020-06-01T12:35:58.552Z\nloggedAt: 2020-06-02T00:00:00.000Z\n---\nSaved occurrence notes.\n`,
+        );
+        await app.vault.append(
+          app.vault.getAbstractFileByPath(note),
+          `\n![[${copyPath.slice(0, -3)}]]\n`,
+        );
+        series.push(id);
+        paths.push(templatePath, copyPath);
+      }
+      return {
+        series,
+        paths,
+        before: await Promise.all(paths.map((path) => app.vault.adapter.read(path))),
+      };
+    },
+    { title, note },
   );
-  assert.equal(
-    await nativeCopy
-      .locator('.ot-repeat-indicator')
-      .evaluate((marker) => marker.previousElementSibling.matches('.ot-task-details')),
-    true,
-    'Generated copies also show recurrence after task details',
+  const beforeReload = await readSources();
+  await page.evaluate(async () => {
+    await app.plugins.disablePlugin('thingsmd');
+    await app.plugins.enablePlugin('thingsmd');
+  });
+  assert.deepEqual(await readSources(), beforeReload);
+  const upgraded = await page.evaluate(async ({ series, paths }) => {
+    const p = app.plugins.getPlugin('thingsmd');
+    const tasks = await p.taskRecords();
+    return {
+      files: await Promise.all(paths.map((path) => app.vault.adapter.read(path))),
+      copies: series.map((id) =>
+        tasks
+          .filter((t) => t.meta.repeatSource === id)
+          .map((t) => [t.meta.repeatDate, t.meta.status, !!t.file.virtual])
+          .sort(),
+      ),
+    };
+  }, legacy);
+  assert.deepEqual(upgraded.files, legacy.before);
+  for (const copies of upgraded.copies)
+    assert.deepEqual(copies, [
+      ['2020-06-01', 'done', false],
+      ['2020-06-08', 'todo', true],
+    ]);
+
+  assert.equal(await exists(), false);
+  await page.evaluate(
+    async ({ id, copy, note }) => {
+      const text = await app.vault.adapter.read(note);
+      if (!text.includes(id) || text.includes(copy)) throw Error('Unexpected repeat placement');
+      const p = app.plugins.getPlugin('thingsmd');
+      await p.openList('today');
+    },
+    { ...completion, note },
   );
-  await nativeCopy.getByRole('checkbox').check();
-  await active
-    .locator(`.ot-native .ot-task.is-done[data-task-id="${completion.copy}"]:visible`)
-    .waitFor();
-  await page.evaluate(() => app.plugins.getPlugin('thingsmd').repeating.tick());
+  await activeCopy.waitFor();
+  await activeCopy.dblclick();
+  await activeCopy.locator('.ot-title-input').press('Enter');
+  assert.equal(await exists(), false);
+  await activeCopy.getByRole('checkbox').check();
+  await waitForAsync(
+    page,
+    async (id) => {
+      const p = app.plugins.getPlugin('thingsmd');
+      return (await p.storedTaskRecords()).some(
+        (t) => t.meta.id === id && t.meta.status === 'done',
+      );
+    },
+    completion.copy,
+  );
   let c = await page.evaluate(
     async (id) =>
       (await app.plugins.getPlugin('thingsmd').taskRecords()).find((t) => t.meta.id === id),
@@ -232,11 +324,11 @@ try {
   );
   assert.ok(c.meta.repeat.next);
   assert.equal(c.meta.repeat.waitingFor, null);
-  await nativeCopy.getByRole('checkbox').uncheck();
-  await active
-    .locator(`.ot-native .ot-task.is-done[data-task-id="${completion.copy}"]:visible`)
-    .waitFor({ state: 'hidden' });
-  await page.evaluate(() => app.plugins.getPlugin('thingsmd').repeating.tick());
+  await page.evaluate(async (id) => {
+    const p = app.plugins.getPlugin('thingsmd');
+    const copy = (await p.taskRecords()).find((t) => t.meta.id === id);
+    await p.patchTask(copy, { status: 'todo' });
+  }, completion.copy);
   c = await page.evaluate(
     async (id) =>
       (await app.plugins.getPlugin('thingsmd').taskRecords()).find((t) => t.meta.id === id),
@@ -251,13 +343,12 @@ try {
   await page.evaluate(
     async ({ title, note }) => {
       const p = app.plugins.getPlugin('thingsmd');
-      await p.repeating.tick();
       await p.openList('inbox');
       for (const leaf of app.workspace.getLeavesOfType('markdown'))
         if (leaf.view.file?.path === note) leaf.detach();
       const f = app.vault.getAbstractFileByPath(note);
       if (f) await app.vault.delete(f);
-      for (const t of await p.taskRecords())
+      for (const t of await p.storedTaskRecords())
         if (t.meta.title.startsWith(title)) await p.deleteTask(t.file);
     },
     { title, note },

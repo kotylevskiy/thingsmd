@@ -30,11 +30,12 @@ const actions = {
         delete patch.deadlineDeferredOn;
       }
     }
+    let shiftTemplate;
     if (task.meta.repeatSource && Object.hasOwn(patch, 'when') && patch.when !== task.meta.when) {
       const template = (await this.taskRecords()).find((t) => t.meta.id === task.meta.repeatSource);
       if (template?.meta.repeat?.mode === 'regular') {
         const decision = await this.chooseRepeatReschedule();
-        if (decision === 'rule') await this.repeating.shiftRule(template.meta.id, patch.when);
+        if (decision === 'rule') shiftTemplate = template.meta.id;
         if (decision === 'cancel') {
           patch = { ...patch };
           delete patch.when;
@@ -48,6 +49,7 @@ const actions = {
     if (Object.hasOwn(patch, 'status') && !Object.hasOwn(patch, 'completed'))
       patch = { ...patch, completed: isFinished(patch) ? new Date().toISOString() : null };
     if (Object.hasOwn(patch, 'status')) patch = { ...patch, loggedAt: null };
+    if (!Object.keys(patch).length && body === undefined) return task;
     let before;
     const saved = await this.update(task.file, (current) => {
       if (current.meta.id !== task.meta.id)
@@ -71,7 +73,7 @@ const actions = {
         body: body === undefined ? current.body : body,
       };
     });
-    if (task.meta.repeatSource && Object.hasOwn(patch, 'status')) await this.repeating.tick();
+    if (shiftTemplate) await this.repeating.shiftRule(shiftTemplate, patch.when);
     if (notify) this.notifyTaskMove?.(before, { ...saved, references: task.references });
     return saved;
   },

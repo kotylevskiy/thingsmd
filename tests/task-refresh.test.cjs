@@ -58,26 +58,6 @@ async function fixture(now = Date.now()) {
   };
 }
 
-test('background refresh stops before maintenance when unloaded during repeat reconciliation', async () => {
-  const f = await fixture();
-  let release, started;
-  const entered = new Promise((resolve) => {
-    started = resolve;
-  });
-  f.plugin.repeating.tick = () =>
-    new Promise((resolve) => {
-      release = resolve;
-      started();
-    });
-  const work = f.poll();
-  await entered;
-  f.unload();
-  release();
-  await work;
-  await f.poll();
-  assert.deepEqual(f.counts(), { maintenance: 0, changes: 0 });
-});
-
 test('background refresh does not publish a read completed after unload', async () => {
   const f = await fixture();
   let release, entered;
@@ -108,7 +88,7 @@ test('unchanged maintenance ticks reuse the snapshot and skip archive and repeat
   await f.poll();
   f.plugin.settings = { ...f.plugin.settings };
   await f.poll();
-  assert.equal(repeats, 1);
+  assert.equal(repeats, 0);
   assert.deepEqual(f.counts(), { maintenance: 1, changes: 0 });
 });
 

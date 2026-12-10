@@ -11,14 +11,10 @@ module.exports = async function installTaskRefresh(plugin) {
     disposed = true;
   });
   const indexed = () => plugin.indexedTasks();
-  await indexed()
-    .then((records) => plugin.repeating.tick(undefined, records))
-    .catch((error) => new Notice('Repeating tasks: ' + error.message));
-  if (disposed) return;
   plugin.registerEvent(
     plugin.app.vault.on('rename', (file, oldPath) => {
       (async () => {
-        for (const task of await plugin.taskRecords()) {
+        for (const task of await plugin.storedTaskRecords()) {
           if (disposed) return;
           // Placement snapshots outlive their source note's original filename.
           const patch = renamedLocations(task.meta, oldPath, file.path);
@@ -28,8 +24,7 @@ module.exports = async function installTaskRefresh(plugin) {
     }),
   );
   let previous, nextPurge, nextProbe;
-  let scanning = false,
-    moreDue = false;
+  let scanning = false;
   const days = (now) => `${today()}/${vaultDay(now, plugin.settings?.timeZone)}`;
   let currentDay = days(new Date());
   const preferences = () => {
@@ -55,8 +50,6 @@ module.exports = async function installTaskRefresh(plugin) {
         if (disposed) return;
         const prefs = preferences();
         const changed = records !== previous || settings !== prefs || dayChanged;
-        if (changed || moreDue) moreDue = await plugin.repeating.tick(now, records);
-        if (disposed) return;
         if (changed || now >= nextPurge) {
           const latest = await indexed();
           if (disposed) return;

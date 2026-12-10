@@ -41,7 +41,14 @@ function fixture(meta = {}, body = 'Template notes') {
     taskRecords: async () => [...store.values()].map(clone),
     update: async (file, fn) => {
       const old = store.get(file.path);
-      store.set(file.path, { file: old.file, ...fn(clone(old)) });
+      const current = (await plugin.taskRecords()).find((t) => t.file.path === file.path);
+      const next = require('../plugin/tasks/repeat-occurrences.cjs').preservePending(
+        old,
+        current,
+        fn(clone(current)),
+        plugin.settings?.timeZone,
+      );
+      store.set(file.path, { file: old.file, meta: next.meta, body: next.body });
     },
     createTask: async (fields, id, body = '') => {
       const path = '.thingsmd-storage/' + id + '.md';
@@ -64,13 +71,22 @@ function fixture(meta = {}, body = 'Template notes') {
   });
   notes.set('Project.md', 'Before\n![[.thingsmd-storage/template]]\nAfter\n');
   const api = install(plugin);
+  let now = new Date('2026-09-30T12:00:00');
+  const projected = () => api.project([...store.values()], now);
+  plugin.taskRecords = async () => projected().map(clone);
+  const advance = async (date) => {
+    now = date;
+  };
+  const save = (task) => store.set(task.file.path, { ...task, file: { path: task.file.path } });
   return {
     api,
+    advance,
+    save,
     plugin,
     store,
     notes,
-    get: () => store.get('.thingsmd-storage/template.md'),
-    copies: () => [...store.values()].filter((t) => t.meta.repeatSource),
+    get: () => projected()[0],
+    copies: () => projected().filter((t) => t.meta.repeatSource),
   };
 }
 test('weekly selected days preserve interval and Monday-based week boundaries', () => {
@@ -112,31 +128,35 @@ test('month end, leap years, selected months, ordinal weekdays, and inclusive en
   );
   assert.throws(() => validate(rule({ interval: 0 })), /interval/);
 });
-test('fixed repeats catch up without completion, preserve template, and survive restarts without duplicates', async () => {
-  const f = fixture();
-  await f.api.tick(new Date('2026-10-03T12:00:00'));
-  assert.equal(f.copies().length, 3);
-  assert.equal(f.get().meta.repeat.next, '2026-10-04');
-  assert.equal(f.copies()[0].body, 'Template notes');
-  assert.equal(f.copies()[0].meta.checklist[0].done, false);
-  assert.equal(f.get().meta.checklist[0].done, true);
-  await install(f.plugin).tick(new Date('2026-10-03T12:00:00'));
-  assert.equal(f.copies().length, 3);
-  assert.equal((f.notes.get('Project.md').match(/!\[\[/g) || []).length, 4);
-  assert.match(f.notes.get('Project.md'), /^Before\n/);
-  assert.match(f.notes.get('Project.md'), /After\n$/);
+test('a missed month projects every due Monday without changing any vault files', async () => {
+  const f = fixture({
+    unit: 'week',
+    on: [{ weekday: 1 }],
+    anchor: '2026-10-05',
+    next: '2026-10-05',
+  });
+  const before = JSON.stringify([...f.store]);
+  await f.advance(new Date('2026-10-31T12:00:00'));
+  assert.deepEqual(
+    f.copies().map((t) => t.meta.repeatDate),
+    ['2026-10-05', '2026-10-12', '2026-10-19', '2026-10-26'],
+  );
+  assert.equal(f.get().meta.repeat.next, '2026-11-02');
+  assert.equal(JSON.stringify([...f.store]), before);
+  assert.equal(f.notes.get('Project.md'), 'Before\n![[.thingsmd-storage/template]]\nAfter\n');
 });
 test('completion interval starts at actual completion and never creates a second pending copy', async () => {
   const f = fixture({ mode: 'completion', unit: 'week' });
-  await f.api.tick(new Date('2026-10-01T12:00:00'));
-  await f.api.tick(new Date('2026-10-10T12:00:00'));
+  await f.advance(new Date('2026-10-01T12:00:00'));
+  await f.advance(new Date('2026-10-10T12:00:00'));
   assert.equal(f.copies().length, 1);
   const copy = f.copies()[0];
   copy.meta.status = 'done';
   copy.meta.completed = '2026-10-10T12:00:00';
-  await f.api.tick(new Date('2026-10-10T12:00:00'));
+  f.save(copy);
+  await f.advance(new Date('2026-10-10T12:00:00'));
   assert.equal(f.get().meta.repeat.next, '2026-10-17');
-  await f.api.tick(new Date('2026-10-17T12:00:00'));
+  await f.advance(new Date('2026-10-17T12:00:00'));
   assert.equal(f.copies().length, 2);
 });
 test('automatic copies generated at different times have identical contents and planned creation stamps', async () => {
@@ -158,10 +178,10 @@ test('automatic copies generated at different times have identical contents and 
       end: '2026-10-20',
     });
     for (const f of [first, second]) f.plugin.settings = { timeZone: 'Europe/Berlin' };
-    await first.api.tick(new Date('2026-10-17T21:59:59Z'));
+    await first.advance(new Date('2026-10-17T21:59:59Z'));
     assert.equal(first.copies().length, 0);
-    await first.api.tick(new Date('2026-10-17T22:00:45Z'));
-    await second.api.tick(new Date('2026-10-19T12:00:00Z'));
+    await first.advance(new Date('2026-10-17T22:00:45Z'));
+    await second.advance(new Date('2026-10-19T12:00:00Z'));
     assert.deepEqual(first.copies(), second.copies());
     assert.equal(first.copies()[0].meta.created, '2026-10-17T22:00:00.000Z');
     assert.equal(first.copies()[0].meta.when, '2026-10-18');
@@ -172,12 +192,13 @@ test('automatic copies generated at different times have identical contents and 
 test('completion-based recurrence uses the vault completion day around midnight', async () => {
   const f = fixture({ mode: 'completion', next: '2026-10-20', anchor: '2026-10-20' });
   f.plugin.settings = { timeZone: 'Europe/Berlin' };
-  await f.api.tick(new Date('2026-10-19T22:00:00Z'));
+  await f.advance(new Date('2026-10-19T22:00:00Z'));
   assert.equal(f.copies().length, 1);
   const copy = f.copies()[0];
   copy.meta.status = 'done';
   copy.meta.completed = '2026-10-20T22:30:00Z';
-  await f.api.tick(new Date('2026-10-20T22:30:00Z'));
+  f.save(copy);
+  await f.advance(new Date('2026-10-20T22:30:00Z'));
   assert.equal(f.get().meta.repeat.next, '2026-10-22');
 });
 test('interruption after creating a copy retries placement and cursor advancement idempotently', async () => {
@@ -191,8 +212,8 @@ test('interruption after creating a copy retries placement and cursor advancemen
     }
     return original(...args);
   };
-  await assert.rejects(f.api.tick(new Date('2026-10-01T12:00:00')), /Interrupted/);
-  await f.api.tick(new Date('2026-10-01T12:00:00'));
+  await assert.rejects(f.api.createNext('template'), /Interrupted/);
+  await f.api.createNext('template');
   assert.equal(f.copies().length, 1);
   assert.equal(f.get().meta.repeat.next, null);
   assert.equal((f.notes.get('Project.md').match(/repeat-template/g) || []).length, 1);
@@ -220,7 +241,7 @@ test('repeat placement waits for an existing host save and durably preserves the
     },
   };
   f.plugin.app.workspace.getLeavesOfType = () => [{ view }];
-  const generating = f.api.tick(new Date('2026-10-01T12:00:00'));
+  const generating = f.api.createNext('template');
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(saves, 0, 'Do not compete with the host save');
   text += 'Latest unsaved prose\n';
@@ -239,12 +260,12 @@ test('a note changed during repeat placement is retained and placement retries w
     f.notes.set(file.path, f.notes.get(file.path) + 'External edit\n');
     return process(file, fn);
   };
-  await assert.rejects(f.api.tick(new Date('2026-10-01T12:00:00')), /note changed/);
+  await assert.rejects(f.api.createNext('template'), /note changed/);
   assert.match(f.notes.get('Project.md'), /External edit/);
   assert.equal(f.copies().length, 1);
   assert.equal(f.get().meta.repeat.next, '2026-10-01');
   f.plugin.app.vault.process = process;
-  await f.api.tick(new Date('2026-10-01T12:00:00'));
+  await f.api.createNext('template');
   assert.equal(f.copies().length, 1);
   assert.equal(
     (f.notes.get('Project.md').match(/repeat-template-test-2026-10-01/g) || []).length,
@@ -262,8 +283,9 @@ test('paused, deleted and ended rules do not generate; deadlines and early compl
     leadDays: 5,
     paused: true,
   });
-  await f.api.tick(new Date('2099-01-20T12:00:00'));
+  await f.advance(new Date('2099-01-20T12:00:00'));
   assert.equal(f.copies().length, 0);
+  await f.advance(new Date('2099-01-01T12:00:00'));
   f.get().meta.repeat.paused = false;
   const copy = await f.api.createNext('template', true);
   assert.equal(copy.meta.status, 'done');
@@ -271,7 +293,7 @@ test('paused, deleted and ended rules do not generate; deadlines and early compl
   assert.equal(copy.meta.when, '2099-01-10');
   assert.equal(f.get().meta.repeat.next, '2099-02-15');
   f.get().meta.deleted = true;
-  await f.api.tick(new Date('2099-03-01T12:00:00'));
+  await f.advance(new Date('2099-03-01T12:00:00'));
   assert.equal(f.copies().length, 1);
 });
 test('one-off rescheduling keeps the fixed rule; rule updates move future dates; stopping retains copies', async () => {
@@ -289,22 +311,25 @@ test('one-off rescheduling keeps the fixed rule; rule updates move future dates;
 });
 test('reopening a completion-based copy cancels its unmaterialized successor', async () => {
   const f = fixture({ mode: 'completion', unit: 'week' });
-  await f.api.tick(new Date('2026-10-01T12:00:00'));
+  await f.advance(new Date('2026-10-01T12:00:00'));
   const copy = f.copies()[0];
   copy.meta.status = 'done';
   copy.meta.completed = '2026-10-01T12:00:00';
-  await f.api.tick(new Date('2026-10-01T12:00:00'));
+  f.save(copy);
+  await f.advance(new Date('2026-10-01T12:00:00'));
   assert.equal(f.get().meta.repeat.next, '2026-10-08');
   copy.meta.status = 'todo';
   copy.meta.completed = null;
-  await f.api.tick(new Date('2026-10-02T12:00:00'));
+  f.save(copy);
+  await f.advance(new Date('2026-10-02T12:00:00'));
   assert.equal(f.get().meta.repeat.next, null);
   assert.equal(f.get().meta.repeat.waitingFor, copy.meta.id);
   assert.equal(f.copies().length, 1);
 });
 test('changing a completion rule preserves the outstanding copy instead of generating another', async () => {
   const f = fixture({ mode: 'completion', unit: 'week' });
-  await f.api.tick(new Date('2026-10-01T12:00:00'));
+  await f.advance(new Date('2026-10-01T12:00:00'));
+  f.save(f.copies()[0]);
   const before = f.get(),
     config = { ...before.meta.repeat, interval: 2, anchor: '2099-01-01' };
   await f.api.configure(before, config);
@@ -316,8 +341,8 @@ test('changing a completion rule preserves the outstanding copy instead of gener
 test('unloading the plugin stops queued scheduler work', async () => {
   const f = fixture();
   f.plugin.unload();
-  await f.api.tick(new Date('2026-10-10T12:00:00'));
-  assert.equal(f.copies().length, 0);
+  await f.api.createNext('template');
+  assert.equal(f.store.size, 1);
 });
 
 test('repeat templates and generated copies obey single-placement list rules across availability and deadline days', async () => {
@@ -336,7 +361,7 @@ test('repeat templates and generated copies obey single-placement list rules acr
     f.get().meta.when = '2026-10-18';
     assert.equal(inList(f.get(), 'upcoming', '2026-10-17'), true);
     assert.deepEqual(upcomingDates(f.get().meta, '2026-10-17'), ['2026-10-18']);
-    await f.api.tick(new Date('2026-10-18T12:00:00'));
+    await f.advance(new Date('2026-10-18T12:00:00'));
     const copy = f.copies()[0];
     assert.equal(copy.meta.deadline, '2026-10-20');
     assert.equal(copy.meta.when, '2026-10-18');
@@ -350,7 +375,8 @@ test('repeat templates and generated copies obey single-placement list rules acr
     assert.equal(inList(f.get(), 'upcoming', '2026-10-18'), mode === 'regular');
     copy.meta.status = 'done';
     copy.meta.completed = '2026-10-18T12:00:00';
-    await f.api.tick(new Date('2026-10-18T12:00:00'));
+    f.save(copy);
+    await f.advance(new Date('2026-10-18T12:00:00'));
     assert.equal(f.get().meta.repeat.next, mode === 'regular' ? '2026-10-27' : '2026-10-25');
     assert.equal(inList(copy, 'logbook', '2026-10-19'), true);
     assert.equal(inList(copy, 'today', '2026-10-19'), false);
@@ -391,16 +417,34 @@ test('completion-based repetition advances from cancellation and waits again on 
       ...current,
       meta: { ...current.meta, status: 'canceled', completed: '2099-01-01T12:00:00Z' },
     }));
-    await f.api.tick(new Date(2098, 11, 31));
+    await f.advance(new Date(2098, 11, 31));
     assert.equal(f.get().meta.repeat.next, '2099-01-02');
     await f.plugin.update(copy.file, (current) => ({
       ...current,
       meta: { ...current.meta, status: 'todo', completed: null },
     }));
-    await f.api.tick(new Date(2098, 11, 31));
+    await f.advance(new Date(2098, 11, 31));
     assert.equal(f.get().meta.repeat.next, null);
     assert.equal(f.get().meta.repeat.waitingFor, copy.meta.id);
   } finally {
     f.plugin.unload();
   }
+});
+
+test('reopening an earlier completion preserves a successor already acted on', async () => {
+  const f = fixture({ mode: 'completion', unit: 'week' });
+  await f.advance(new Date('2026-10-01T12:00:00'));
+  const first = f.copies()[0];
+  first.meta.status = 'done';
+  first.meta.completed = '2026-10-01T12:00:00';
+  f.save(first);
+  await f.advance(new Date('2026-10-08T12:00:00'));
+  const second = f.copies().find((t) => t.meta.repeatDate === '2026-10-08');
+  second.meta.status = 'done';
+  second.meta.completed = '2026-10-08T12:00:00';
+  f.save(second);
+  first.meta.status = 'todo';
+  first.meta.completed = null;
+  f.save(first);
+  assert.equal(f.get().meta.repeat.next, '2026-10-15');
 });

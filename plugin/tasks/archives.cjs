@@ -40,6 +40,36 @@ module.exports = function installArchives(plugin, hasOpenDraft) {
         if ((await plugin.readTask(task.file)) !== raw)
           throw new Error('Task changed during cleanup; its file was retained.');
         await plugin.assertTaskAuthority?.(task.file, current.meta.id);
+        // Once the physical exception is purged, the rule must not project it again.
+        if (current.meta.repeatSource) {
+          const template = (await plugin.taskRecords()).find(
+            (t) => t.meta.id === current.meta.repeatSource,
+          );
+          if (template) {
+            await plugin.update(template.file, (record) => {
+              const history = record.meta.repeatHistory;
+              if (!history) return record;
+              return {
+                ...record,
+                meta: {
+                  ...record.meta,
+                  repeatHistory: history
+                    .map((segment) =>
+                      segment.rule.epoch === current.meta.repeatEpoch
+                        ? {
+                            ...segment,
+                            dates: segment.dates.filter((date) => date !== current.meta.repeatDate),
+                          }
+                        : segment,
+                    )
+                    .filter((segment) => segment.dates.length),
+                },
+              };
+            });
+          }
+          if ((await plugin.readTask(task.file)) !== raw)
+            throw new Error('Task changed during cleanup; its file was retained.');
+        }
         await plugin.app.vault.adapter.remove(path);
         plugin.invalidateVaultPath?.(path);
         plugin.tasksChanged();

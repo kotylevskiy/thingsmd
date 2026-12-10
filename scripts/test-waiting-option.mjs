@@ -274,7 +274,14 @@ try {
         },
         { note: state.note, mode },
       );
-      await row(1).waitFor();
+      // The embedded card can mount from the previous index snapshot. Edit the
+      // title after the preceding list edit has reached this view.
+      await row(1)
+        .getByText(
+          mode === 'source' ? `${prefix} actionable edited` : `${prefix} preserved title`,
+          { exact: true },
+        )
+        .waitFor();
       assert.equal(await row(1).locator('.ot-waiting-marker').count(), 0);
       await row(1).dblclick();
       assert.equal(await toggle(row(1)).isVisible(), false);

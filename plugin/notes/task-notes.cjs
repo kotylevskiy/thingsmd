@@ -11,6 +11,7 @@ module.exports = (plugin) => {
     // Coalesce repeated activation of one task, but never drop another task's
     // request. Navigation shares one workspace and must finish in request order.
     const opening = navigation.run('workspace', async () => {
+      if (task.file.virtual) await plugin.update(task.file, (current) => current);
       const file = plugin.app.vault.getAbstractFileByPath(task.file.path);
       if (!file || file.extension !== 'md') throw new Error('Task note is unavailable.');
       const leaf = tab ? plugin.app.workspace.getLeaf('tab') : plugin.mainWorkspaceLeaf();
@@ -123,7 +124,7 @@ module.exports = (plugin) => {
       const current = ++version;
       // Live Preview opens a new card before its Markdown file is written.
       const text =
-        task.file && !editor.isTaskCreationPending?.()
+        task.file && !task.file.virtual && !editor.isTaskCreationPending?.()
           ? await plugin.readTask(task.file)
           : task.body || '';
       const range = require('../shared/markdown-document.cjs').frontmatter(text);

@@ -79,7 +79,7 @@ try {
     active
       .locator('li.task-list-item')
       .first()
-      .evaluate((el) => {
+      .evaluate(async (el) => {
         const text = [...el.childNodes].find(
           (node) => node.nodeType === Node.TEXT_NODE && node.textContent.includes('Prepare'),
         );
@@ -87,8 +87,12 @@ try {
         range.setStart(text, 2);
         range.setEnd(text, 8);
         const selection = document.getSelection();
+        const changed = new Promise((resolve) =>
+          document.addEventListener('selectionchange', resolve, { once: true }),
+        );
         selection.removeAllRanges();
         selection.addRange(range);
+        await changed;
       });
   await selectFirstTask();
   await findSelectionCommand();

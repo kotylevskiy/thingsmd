@@ -6,6 +6,8 @@ const { noteAccess } = require('../shared/note-access.cjs');
 const { applySchedulePolicy } = require('./task-schedule.cjs');
 const { canonicalType } = require('../legacy-identifiers.cjs');
 const { selectTaskVersions } = require('./task-identity.cjs');
+const { projectOccurrences, preservePending } = require('./repeat-occurrences.cjs');
+const { dayKey } = require('../shared/vault-time.cjs');
 const installVaultIndex = require('./vault-index.cjs');
 const uid = () => crypto.randomUUID();
 function decode(text) {
@@ -58,14 +60,19 @@ const methods = {
     const raw = await this.readTask(file);
     return { raw, ...decode(raw) };
   },
-  async taskRecords() {
+  async storedTaskRecords() {
     const files = await listTasks(this);
     const records = await Promise.all(files.map((file) => scanTask(this, file)));
     return selectTaskVersions(records.filter(Boolean));
   },
+  async taskRecords(now = new Date()) {
+    const records = await this.storedTaskRecords();
+    const zone = this.settings?.timeZone;
+    return projectOccurrences(records, dayKey(now, zone), zone);
+  },
   async assertTaskAuthority(file, id) {
     if (typeof id !== 'string' || !id.trim()) return;
-    const selected = (await this.taskRecords()).find((task) => task.meta.id === id);
+    const selected = (await this.storedTaskRecords()).find((task) => task.meta.id === id);
     const path = typeof file === 'string' ? file : file.path;
     if (selected && selected.file.path !== path)
       throw new Error(
@@ -75,12 +82,46 @@ const methods = {
   async update(file, fn) {
     if (this.movingTasks) throw new Error('Task folder is changing. Please try again.');
     return this.taskQueue.run(file.path, async () => {
+      if (file.virtual) {
+        const task = (await this.taskRecords()).find((t) => t.file.path === file.path);
+        if (!task) throw new Error('This occurrence changed elsewhere. Please try again.');
+        if (task.file.virtual) {
+          const record = fn(task);
+          const latest = (await this.taskRecords()).find((t) => t.meta.id === task.meta.id);
+          if (
+            !latest?.file.virtual ||
+            latest.file.path !== file.path ||
+            encode(latest) !== encode(task) ||
+            (await this.app.vault.adapter.exists(file.path))
+          )
+            throw new Error('This occurrence changed elsewhere. Please try again.');
+          // Vault.create refuses an existing path if sync delivers it during this save.
+          await this.app.vault.create(file.path, encode(record));
+          this.invalidateVaultPath(file.path);
+          this.tasksChanged();
+          return {
+            file: { path: file.path, basename: file.basename },
+            meta: record.meta,
+            body: record.body,
+          };
+        }
+      }
       const indexed = this.app.vault.getAbstractFileByPath?.(file.path);
       const diskBefore = indexed ? await this.app.vault.read(indexed) : null;
       const current = await this.readTask(file);
       const decoded = decode(current);
       const id = decoded.meta.id;
-      const record = fn(decoded);
+      let currentTask = decoded;
+      if (decoded.meta.repeat) {
+        currentTask = (await this.taskRecords()).find((task) => task.file.path === file.path);
+        if (!currentTask) throw new Error('This task changed elsewhere. Please try again.');
+      }
+      const record = preservePending(
+        decoded,
+        currentTask,
+        fn(currentTask),
+        this.settings?.timeZone,
+      );
       const next = encode(record);
       // A card can remain open while a preferred copy arrives from sync. Never
       // save its stale draft into a document that is no longer selected.

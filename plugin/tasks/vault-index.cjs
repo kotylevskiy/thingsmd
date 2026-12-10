@@ -136,7 +136,7 @@ module.exports = function installVaultIndex(plugin, { folder, listTasks, readTas
       taskFiles = files;
       selected = selectTaskVersions(files);
     }
-    return selected;
+    return plugin.repeating?.project(selected) ?? selected;
   };
   plugin.records = async () => {
     checkFolder();

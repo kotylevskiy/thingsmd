@@ -80,7 +80,7 @@ try {
     const copy = (await p.taskRecords()).find(
       (task) => task.meta.repeatSource === template.meta.id,
     );
-    if (!copy) throw Error('Recurring waiting fixture did not generate its copy');
+    if (!copy?.file.virtual) throw Error('Expected an untouched waiting occurrence');
     return [template, copy];
   }, state.path);
   state.tasks.push(...recurring);
@@ -118,6 +118,17 @@ try {
   );
   assert.equal(meta.when, 'today');
   assert.equal(meta.is_waiting, true);
+  // Viewing a waiting occurrence never creates a file or an implicit embed.
+  // Exercise the existing Markdown card once the user explicitly places it.
+  await page.evaluate(
+    async ({ copy, path }) => {
+      const p = app.plugins.getPlugin('thingsmd');
+      if (await app.vault.adapter.exists(copy.file.path))
+        throw Error('Viewing the copy wrote a file');
+      await p.transferTask({ id: copy.meta.id, destination: path });
+    },
+    { copy: recurring[1], path: state.path },
+  );
   for (const mode of ['source', 'preview']) {
     await page.evaluate(
       async ({ path, mode }) => {
@@ -188,7 +199,8 @@ try {
     if (s) {
       const f = app.vault.getAbstractFileByPath(s.path);
       if (f) await app.vault.delete(f);
-      for (const t of s.tasks) await p.deleteTask(t.file.path);
+      for (const t of s.tasks)
+        if (await app.vault.adapter.exists(t.file.path)) await p.deleteTask(t.file.path);
       await p.updateSettings(s.settings);
       if (!s.collapsed) app.workspace.leftSplit.expand();
     }

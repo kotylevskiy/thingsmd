@@ -17,6 +17,12 @@ async function taskMeta(view, plugin) {
         expected = decode(await plugin.app.vault.read(file));
       if (expected && (expected.type !== 'thingsmd-task' || expected.id !== meta.id)) return null;
     }
+    if (meta.repeat) {
+      const task = (await plugin.indexedTasks()).find(
+        (t) => t.file.path === file.path && t.meta.id === meta.id,
+      );
+      if (task) return { ...meta, repeat: task.meta.repeat, when: task.meta.when };
+    }
     return meta;
   } catch {
     return null;

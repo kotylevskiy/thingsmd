@@ -441,8 +441,7 @@ test('recurrence follows the selected completed occurrence and leaves stale copi
   files.set(templateCopy, files.get(template.file.path));
   files.set(previousCopy, files.get(previous.file.path).replace('"done"', '"todo"'));
   const before = [files.get(templateCopy), files.get(previousCopy)];
-  await plugin.repeating.tick(new Date('2026-11-06T12:00:00.000Z'));
-  const tasks = await plugin.taskRecords();
+  const tasks = await plugin.taskRecords(new Date('2026-11-06T12:00:00.000Z'));
   const next = tasks.filter((task) => task.meta.id === 'repeat-routine-epoch-2026-11-06');
   assert.equal(next.length, 1);
   assert.equal(
@@ -450,4 +449,60 @@ test('recurrence follows the selected completed occurrence and leaves stale copi
     next[0].meta.id,
   );
   assert.deepEqual([files.get(templateCopy), files.get(previousCopy)], before);
+});
+
+test('offline catch-up only projects Mondays; a first edit saves one final record and sync replaces its virtual peer', async () => {
+  const a = fixture(),
+    b = fixture();
+  const rule = {
+    mode: 'regular',
+    unit: 'week',
+    interval: 1,
+    anchor: '2020-06-01',
+    next: '2020-06-01',
+    end: '2020-06-22',
+    on: [{ weekday: 1 }],
+    deadline: false,
+    leadDays: 0,
+    epoch: 'offline',
+  };
+  const template = await a.plugin.createTask({ title: 'Planning', repeat: rule }, 'plan');
+  b.files.set(template.file.path, a.files.get(template.file.path));
+  for (const f of [a, b]) {
+    require('../plugin/tasks/repeat-engine.cjs')(f.plugin);
+    f.plugin.settings = { timeZone: 'UTC' };
+    f.plugin.app.vault.create = async (path, text) => {
+      assert.ok(!f.files.has(path));
+      f.files.set(path, text);
+      return { path };
+    };
+  }
+  const original = b.files.get(template.file.path);
+  const rows = await b.plugin.indexedTasks();
+  assert.equal(rows.filter((t) => t.file.virtual).length, 4);
+  assert.equal(b.files.size, 1);
+  const first = (await a.plugin.taskRecords()).find((t) => t.file.virtual);
+  const completed = await a.plugin.patchTask(first, {
+    status: 'done',
+    completed: '2020-06-01T12:00:00Z',
+  });
+  assert.equal(a.files.size, 2);
+  assert.equal(a.files.get(template.file.path), original);
+  b.files.set(completed.file.path, a.files.get(completed.file.path));
+  b.events.get('create')({ path: completed.file.path, extension: 'md' });
+  const after = await b.plugin.indexedTasks();
+  assert.equal(after.filter((t) => t.file.virtual).length, 3);
+  assert.equal(after.find((t) => t.meta.id === first.meta.id).meta.status, 'done');
+  await assert.rejects(
+    b.plugin.patchTask(
+      rows.find((t) => t.meta.id === first.meta.id),
+      { status: 'canceled' },
+    ),
+    /changed elsewhere/,
+  );
+  assert.equal(b.files.get(template.file.path), original);
+  await b.plugin.repeating.stop('plan');
+  const stopped = await b.plugin.taskRecords();
+  assert.equal(stopped.filter((t) => t.file.virtual).length, 3);
+  assert.equal(b.files.size, 2);
 });

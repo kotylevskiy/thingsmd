@@ -171,8 +171,8 @@ if (process.argv.includes('--webkit')) {
             mode: 'completion',
             unit: 'day',
             interval: 1,
-            anchor: '2099-10-20',
-            next: '2099-10-20',
+            anchor: '2020-10-20',
+            next: '2020-10-20',
             on: [],
             end: null,
             deadline: false,
@@ -184,17 +184,16 @@ if (process.argv.includes('--webkit')) {
           },
         },
       }));
-      await p.repeating.tick(new Date('2099-10-20T00:00:45Z'));
       let copy = (await p.taskRecords()).find((t) => t.meta.repeatSource === template.meta.id);
       const created = copy.meta.created;
-      await p.patchTask(copy, { status: 'done', completed: '2099-10-20T12:00:00Z' });
-      await p.maintainArchives(new Date('2099-10-24T09:30:00Z'));
+      await p.patchTask(copy, { status: 'done', completed: '2020-10-20T12:00:00Z' });
+      await p.maintainArchives(new Date('2020-10-24T09:30:00Z'));
       copy = (await p.taskRecords()).find((t) => t.meta.id === copy.meta.id);
       return { created, loggedAt: copy.meta.loggedAt };
     }, title);
     assert.deepEqual(result, {
-      created: '2099-10-20T00:00:00.000Z',
-      loggedAt: '2099-10-21T00:00:00.000Z',
+      created: '2020-10-20T00:00:00.000Z',
+      loggedAt: '2020-10-21T00:00:00.000Z',
     });
     console.log(
       'PASS real Obsidian desktop/mobile emulation: general settings order, selection, persistence across reload, and planned timestamps through bundled task storage.',
@@ -205,7 +204,7 @@ if (process.argv.includes('--webkit')) {
         app.setting.close();
         const p = app.plugins.getPlugin('thingsmd');
         p.captureModal?.close();
-        for (const task of await p.taskRecords())
+        for (const task of await p.storedTaskRecords())
           if (task.meta.title === title) await p.deleteTask(task.file);
         if (original) await p.updateSettings(original);
         await p.openList('inbox');

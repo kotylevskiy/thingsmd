@@ -48,6 +48,9 @@ try {
         },
         vault: { on() {} },
       },
+      indexedTasks: async () => [
+        { file: view.file, meta: { ...window.titleMeta, repeat: { next: null } } },
+      ],
       patchTask: async (task, patch) => {
         window.titleWrites = (window.titleWrites || 0) + 1;
         if (task.meta.title !== window.titleMeta.title) throw Error('Changed elsewhere');
@@ -141,7 +144,8 @@ try {
   assert.equal(await heading.evaluate((el) => getComputedStyle(el).textDecorationLine), 'none');
 
   await page.evaluate(() => {
-    window.titleMeta.repeat = { next: null };
+    // The stored cursor is due, while the projected series is waiting for completion.
+    window.titleMeta.repeat = { next: '2020-06-01' };
     window.refreshTitle();
   });
   await page.waitForFunction(

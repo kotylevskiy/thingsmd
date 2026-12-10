@@ -105,6 +105,7 @@ module.exports = function installTransferService(plugin, { onTransferred, onCopy
         delete values.deletedAt;
         delete values.deletedFrom;
         delete values.repeat;
+        delete values.repeatHistory;
         delete values.repeatSource;
         delete values.repeatDate;
         delete values.repeatEpoch;

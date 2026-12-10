@@ -4,7 +4,8 @@ const { nextDate, availableDate, validate, patternOnDate } = require('./repeat-m
 const { WriteQueue } = require('../shared/write-queue.cjs');
 const { referenceRanges } = require('../notes/task-references.cjs');
 const { noteAccess } = require('../shared/note-access.cjs');
-const { dayKey: vaultDay, startOfDay } = require('../shared/vault-time.cjs');
+const { occurrence, projectOccurrences } = require('./repeat-occurrences.cjs');
+const { dayKey: vaultDay } = require('../shared/vault-time.cjs');
 
 // One local writer; deterministic copy IDs make interrupted generation retryable.
 module.exports = function installRepeating(plugin) {
@@ -60,13 +61,7 @@ module.exports = function installRepeating(plugin) {
   };
   const generate = async (
     task,
-    {
-      complete = false,
-      status = 'done',
-      exception = null,
-      now = new Date(),
-      automatic = false,
-    } = {},
+    { complete = false, status = 'done', exception = null, now = new Date() } = {},
   ) => {
     const rule = task.meta.repeat;
     if (!rule?.next) throw new Error('This rule is waiting for its current copy or has ended.');
@@ -74,31 +69,10 @@ module.exports = function installRepeating(plugin) {
       id = `repeat-${task.meta.id}-${rule.epoch}-${nominal}`;
     let copy = await find(id);
     if (!copy) {
-      const fields = JSON.parse(JSON.stringify(task.meta));
-      for (const key of [
-        'id',
-        'created',
-        'repeat',
-        'deleted',
-        'deletedAt',
-        'deletedFrom',
-        'completed',
-        'loggedAt',
-      ])
-        delete fields[key];
-      Object.assign(fields, {
-        ...(automatic
-          ? { created: startOfDay(availableDate(rule), plugin.settings?.timeZone) }
-          : {}),
-        status: complete ? status : 'todo',
-        when: exception || availableDate(rule),
-        deadline: rule.deadline ? nominal : null,
-        repeatSource: task.meta.id,
-        repeatDate: nominal,
-        repeatEpoch: rule.epoch,
-        order: (Number(task.meta.order) || 0) - 0.001,
-        checklist: (fields.checklist || []).map((item) => ({ ...item, done: false })),
-      });
+      const fields = occurrence(task, rule, plugin.settings?.timeZone).meta;
+      fields.created = now.toISOString();
+      fields.when = exception || fields.when;
+      fields.status = complete ? status : 'todo';
       if (complete) fields.completed = now.toISOString();
       copy = await plugin.createTask(fields, id, task.body);
     }
@@ -119,58 +93,18 @@ module.exports = function installRepeating(plugin) {
     await writeRule(task, next);
     return copy;
   };
-  const reconcile = async (now = new Date(), records) => {
-    const today = calendarDay(now);
-    records ??= await plugin.taskRecords();
-    const byId = new Map(records.map((task) => [task.meta.id, task]));
-    const templates = records.filter((t) => t.meta.repeat && !t.meta.deleted);
-    const errors = [];
-    let moreDue = false;
-    for (let task of templates) {
-      if (disposed) return;
-      try {
-        let rule = task.meta.repeat;
-        validate(rule);
-        if (rule.paused) continue;
-        if (rule.mode === 'completion' && !rule.waitingFor && rule.lastCopy && rule.next) {
-          const previous = byId.get(rule.lastCopy);
-          if (previous && !previous.meta.deleted && !isFinished(previous.meta)) {
-            rule = { ...rule, waitingFor: previous.meta.id, next: null };
-            task = await writeRule(task, rule);
-          }
-        }
-        if (rule.waitingFor) {
-          const previous = byId.get(rule.waitingFor);
-          if (isFinished(previous?.meta) && !previous.meta.deleted && previous.meta.completed) {
-            const completed = new Date(previous.meta.completed);
-            if (!Number.isNaN(completed.getTime())) {
-              rule = { ...rule, waitingFor: null, next: nextDate(rule, calendarDay(completed)) };
-              task = await writeRule(task, rule);
-            }
-          }
-        }
-        // Process a bounded batch; never drop missed fixed-schedule occurrences.
-        for (
-          let i = 0;
-          i < 100 && task.meta.repeat.next && availableDate(task.meta.repeat) <= today;
-          i++
-        ) {
-          if (disposed) return;
-          await generate(task, { now, automatic: true });
-          task = await find(task.meta.id);
-          if (task.meta.repeat.mode === 'completion') break;
-        }
-        moreDue ||= !!task.meta.repeat.next && availableDate(task.meta.repeat) <= today;
-        byId.set(task.meta.id, task);
-      } catch (error) {
-        errors.push(error);
-      }
-    }
-    if (errors.length) throw new AggregateError(errors, errors.map((e) => e.message).join('\n'));
-    return moreDue;
+  let cached;
+  const project = (records, now = new Date()) => {
+    const day = calendarDay(now);
+    const zone = plugin.settings?.timeZone;
+    if (cached?.records === records && cached.day === day && cached.zone === zone)
+      return cached.result;
+    const result = projectOccurrences(records, day, zone);
+    cached = { records, day, zone, result };
+    return result;
   };
   const api = (plugin.repeating = {
-    tick: (now, records) => serial(() => reconcile(now, records)),
+    project,
     configure: (task, config) =>
       serial(async () => {
         const current = await find(task.meta.id);
@@ -195,7 +129,6 @@ module.exports = function installRepeating(plugin) {
           }
         }
         await writeRule(current, rule);
-        await reconcile();
       }),
     createNext: (id, complete = false, expectedNext, status = 'done') =>
       serial(async () => {
@@ -203,7 +136,6 @@ module.exports = function installRepeating(plugin) {
         if (expectedNext !== undefined && task?.meta.repeat?.next !== expectedNext)
           throw new Error('This occurrence has already advanced.');
         const copy = await generate(task, { complete, status });
-        await reconcile();
         return copy;
       }),
     pause: (id, paused) =>
@@ -216,7 +148,6 @@ module.exports = function installRepeating(plugin) {
               ? nextDate(rule, addDays(calendarDay(), rule.deadline ? rule.leadDays : 0), true)
               : calendarDay();
         await writeRule(task, rule);
-        await reconcile();
       }),
     stop: (id) =>
       serial(async () => {
@@ -266,7 +197,6 @@ module.exports = function installRepeating(plugin) {
         }
         validate(next);
         await writeRule(task, next);
-        await reconcile();
       }),
   });
   return api;
