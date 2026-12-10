@@ -5,7 +5,7 @@ Keep your notes and tasks together.</strong></p>
 
 <p align="center">
   <a href="https://kotylevskiy.github.io/thingsmd/#install"><img src="https://img.shields.io/badge/Obsidian-1.11.5%2B-7c3aed?logo=obsidian" alt="Requires Obsidian 1.11.5 or later"></a>
-  <a href="https://github.com/kotylevskiy/thingsmd/releases/latest"><img src="https://img.shields.io/badge/Latest_release-0.8.5-086ddd?logo=github" alt="Latest release 0.8.5"></a>
+  <a href="https://github.com/kotylevskiy/thingsmd/releases/latest"><img src="https://img.shields.io/badge/Latest_release-0.8.6-086ddd?logo=github" alt="Latest release 0.8.6"></a>
 </p>
 
 ![ThingsMD Today view beside Obsidian’s File Explorer, showing folders, regular notes, and project notes with task progress indicators](docs/assets/today.png)
