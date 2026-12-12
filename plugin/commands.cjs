@@ -116,6 +116,9 @@ module.exports = function (plugin) {
       // A capture/search modal may open while a note reorder is settling.
       // Its focus belongs to that newer interaction, not the old command.
       if (!allowed()) return;
+      const focused = document.activeElement;
+      const row = focused?.closest('.ot-task[data-task-id]');
+      if (row && (row !== focused || row.dataset.taskId !== c.id)) return;
       [...c.view.containerEl.querySelectorAll('.ot-task')]
         .find((r) => r.dataset.taskId === c.id && r.getBoundingClientRect().width)
         ?.focus();

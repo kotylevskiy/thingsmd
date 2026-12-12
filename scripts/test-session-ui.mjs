@@ -8,7 +8,7 @@ try {
     window.plugin = {
       app: { workspace: {} },
       renderTaskNotes: window.renderTaskNotesFixture,
-      captureDestination: async () => null,
+      captureDestination: async (fields) => ({ destination: fields.project }),
       createTask: async (fields, id, body) => {
         if (window.failSave) throw Error('Simulated disk failure');
         const task = { meta: { ...fields, id: 'captured' }, body };
@@ -69,7 +69,7 @@ try {
     await page.locator('.modal').waitFor({ state: 'detached' });
   }
   await page.evaluate(() => {
-    window.plugin.captureDestination = async () => 'Project.md';
+    window.plugin.captureDestination = async () => ({ destination: 'Project.md' });
     window.plugin.app.workspace.getLeavesOfType = () => [];
     window.plugin.transferTask = async () => {
       if (window.failPlacement) throw Error('Simulated placement failure');

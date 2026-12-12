@@ -51,7 +51,7 @@ try {
       window.pickerPlugin = {
         app: { workspace: {} },
         renderTaskNotes: window.renderTaskNotesFixture,
-        captureDestination: async () => null,
+        captureDestination: async (fields) => ({ destination: fields.project }),
         createTask: async (meta, id, body) => ({ meta, body }),
       };
       window.capturePicker = () => {

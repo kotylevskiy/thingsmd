@@ -5,7 +5,7 @@ Keep your notes and tasks together.</strong></p>
 
 <p align="center">
   <a href="https://kotylevskiy.github.io/thingsmd/#install"><img src="https://img.shields.io/badge/Obsidian-1.11.5%2B-7c3aed?logo=obsidian" alt="Requires Obsidian 1.11.5 or later"></a>
-  <a href="https://github.com/kotylevskiy/thingsmd/releases/latest"><img src="https://img.shields.io/badge/Latest_release-0.8.6-086ddd?logo=github" alt="Latest release 0.8.6"></a>
+  <a href="https://github.com/kotylevskiy/thingsmd/releases/latest"><img src="https://img.shields.io/badge/Latest_release-0.9.0-086ddd?logo=github" alt="Latest release 0.9.0"></a>
 </p>
 
 ![ThingsMD Today view beside Obsidian’s File Explorer, showing folders, regular notes, and project notes with task progress indicators](docs/assets/today.png)
@@ -18,7 +18,8 @@ Turn any note into a project, capture tasks as they come up, and plan your day i
 
 - Keep tasks beside project notes.
 - Start dates, deadlines, recurring tasks and checklists.
-- Capture tasks from the command palette, with a global desktop shortcut.
+- Capture tasks from a new tab on desktop or mobile, from the command palette, or with a global desktop shortcut.
+- Use Quick find to search task titles, descriptions, and checklists and jump to the matching task.
 - See calendar events alongside tasks in Today and Upcoming.
 - Convert existing Markdown checkboxes, including Tasks Emoji and Dataview formats, into ThingsMD tasks.
 

@@ -7,22 +7,32 @@ const task = (id, meta = {}, body = '') => ({
   body,
 });
 const opts = { today: '2026-10-16', settings: { logbook: 'daily' } };
-test('Quick Find separates fast search from body/checklist/Logbook and excludes Trash', () => {
+test('Quick find searches descriptions, checklists, and Logbook together and places Trash matches last', () => {
   const rows = [
     task('active', {}, 'secret'),
     task('check', { checklist: [{ text: 'secret' }] }),
     task('logged', { status: 'done', loggedAt: '2026-10-15' }, 'secret'),
-    task('deleted', { deleted: true }, 'secret'),
+    { ...task('deleted', { title: 'secret', deleted: true }), references: ['A.md', 'B.md'] },
   ];
-  assert.equal(search(rows, 'secret', opts).length, 0);
   assert.deepEqual(
-    search(rows, 'secret', { ...opts, broad: true })
-      .map((r) => r.id)
-      .sort(),
-    ['active', 'check', 'logged'],
+    search(rows, 'secret', opts).map((r) => r.id),
+    ['active', 'check', 'logged', 'deleted'],
   );
 });
-test('Quick Find includes project navigation and preserves each reference context', () => {
+test('title matches rank ahead of matches from descriptions or checklists', () => {
+  const rows = [
+    task('Agenda', {}, 'trip budget'),
+    task('Review budget for trip'),
+    task('Trip budget draft'),
+    task('Trip budget'),
+  ];
+  assert.deepEqual(
+    search(rows, ' trip budget ', opts).map((result) => result.title),
+    ['Trip budget', 'Trip budget draft', 'Review budget for trip', 'Agenda'],
+  );
+});
+
+test('Quick find includes project navigation and preserves each reference context', () => {
   const p = { file: { path: 'Trip.md' }, meta: { type: 'thingsmd-project', title: 'Trip' } };
   const t = task('Tickets');
   t.references = ['Trip.md', 'Other.md'];
@@ -33,7 +43,7 @@ test('Quick Find includes project navigation and preserves each reference contex
     ['Trip.md', 'Other.md'],
   );
 });
-test('Quick Find keeps legacy project aliases and deduplicates matching reference paths', () => {
+test('Quick find keeps legacy project aliases and deduplicates matching reference paths', () => {
   const rows = [
     { file: { path: 'A.md' }, meta: { type: 'thingsmd-project', title: 'Alpha', id: 'shared' } },
     { file: { path: 'B.md' }, meta: { type: 'thingsmd-project', title: 'Beta', id: 'shared' } },
@@ -45,9 +55,9 @@ test('Quick Find keeps legacy project aliases and deduplicates matching referenc
   );
   for (const title of ['Alpha', 'Beta']) assert.equal(search(rows, title, opts)[0].kind, 'project');
 });
-test('Quick Find respects hidden Inbox/Trash and ranks exact titles first', () => {
+test('Quick find respects hidden Inbox/Trash and ranks exact titles first', () => {
   assert.ok(
-    !search([], '', {
+    !search([task('deleted', { deleted: true })], '', {
       ...opts,
       settings: { captureDestination: 'daily-note', trashRetention: 'immediately' },
     }).some((r) => ['inbox', 'trash'].includes(r.page)),
@@ -69,10 +79,9 @@ test('disabled Waiting For disappears from search and waiting tasks use ordinary
   assert.equal(search(rows, 'Actionable', options)[0].page, 'anytime');
 });
 
-test('canceled tasks retain a distinct icon in broad Logbook search', () => {
+test('canceled tasks retain a distinct icon in Logbook search', () => {
   const rows = [
     task('canceled', { status: 'canceled', completed: '2026-10-01', loggedAt: '2026-10-01' }),
   ];
-  assert.equal(search(rows, 'canceled', opts).length, 0);
-  assert.equal(search(rows, 'canceled', { ...opts, broad: true })[0].icon, 'square-x');
+  assert.equal(search(rows, 'canceled', opts)[0].icon, 'square-x');
 });

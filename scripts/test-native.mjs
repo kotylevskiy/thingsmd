@@ -90,6 +90,9 @@ try {
     0,
     'No task title tooltip',
   );
+  await row.click();
+  assert.equal(await row.evaluate((el) => el === document.activeElement), true);
+  assert.equal(await row.locator('.ot-title-input').count(), 0);
   await row.dblclick();
   await page
     .locator('.workspace-leaf.mod-active .ot-native .ot-title-input')

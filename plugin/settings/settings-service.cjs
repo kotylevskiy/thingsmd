@@ -6,8 +6,14 @@ module.exports = async function installSettingsService(plugin) {
   const data = await plugin.loadData();
   plugin.settings = settings(data);
   // Capture the first device's zone once; other devices must retain the saved zone.
-  if (data?.timeZone !== plugin.settings.timeZone)
-    await plugin.saveData({ ...data, timeZone: plugin.settings.timeZone });
+  if (
+    data?.timeZone !== plugin.settings.timeZone ||
+    Object.hasOwn(data ?? {}, 'mobileTaskNavigation')
+  ) {
+    const saved = { ...data, timeZone: plugin.settings.timeZone };
+    delete saved.mobileTaskNavigation;
+    await plugin.saveData(saved);
+  }
   const writes = new WriteQueue();
   let disposed = false;
   plugin.register?.(() => {
@@ -63,7 +69,6 @@ module.exports = async function installSettingsService(plugin) {
         if (plugin.calendar) void plugin.calendar.reload().then(() => plugin.calendar.refreshAll());
         plugin.mountListLinks();
         plugin.paintTaskFolder?.();
-        plugin.refreshMobileNavigation?.();
         plugin.tasksChanged();
         plugin.captureModal?.card?.refreshSettings();
         for (const leaf of plugin.app.workspace.getLeavesOfType('thingsmd-project-view')) {

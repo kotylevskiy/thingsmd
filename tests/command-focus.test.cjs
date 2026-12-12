@@ -80,6 +80,9 @@ async function fixture() {
     modal: () => {
       modal = true;
     },
+    editTitle: () => {
+      document.activeElement = { closest: () => rows[0] };
+    },
     navigate: () => {
       plugin.app.workspace.activeLeaf = { view: {} };
     },
@@ -90,6 +93,12 @@ async function fixture() {
 test('delayed reorder focus does not steal focus from a newly opened modal', async () => {
   const f = await fixture();
   f.modal();
+  await f.finish();
+  assert.equal(f.focused(), 0);
+});
+test('delayed reorder focus preserves the title editor the user has just opened', async () => {
+  const f = await fixture();
+  f.editTitle();
   await f.finish();
   assert.equal(f.focused(), 0);
 });

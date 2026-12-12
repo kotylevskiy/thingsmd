@@ -56,7 +56,7 @@ module.exports = class ThingsMDPlugin extends Plugin {
     require('./commands.cjs')(this);
     require('./tasks/capture-uri.cjs')(this);
     require('./tasks/global-capture.cjs')(this);
-    require('./mobile-navigation.cjs')(this);
+    require('./new-tab.cjs')(this);
     this.register(() => this.captureModal?.close());
   }
   async open() {

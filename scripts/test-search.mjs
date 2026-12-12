@@ -13,11 +13,13 @@ try {
     const tasks = [];
     for (const fields of [
       { title: prefix + ' Tickets' },
-      { title: prefix + ' Inbox' },
+      { title: prefix + ' Inbox', order: 1000000 },
       { title: prefix + ' Logged', status: 'done', loggedAt: '2020-01-01' },
       { title: prefix + ' Deleted', deleted: true },
     ])
       tasks.push(await p.createTask(fields));
+    for (let i = 0; i < 40; i++)
+      tasks.push(await p.createTask({ title: `Scroll fixture ${i}`, order: i }));
     await p.patchTask(
       tasks[0],
       { checklist: [{ text: prefix + ' checklist', done: false }] },
@@ -44,57 +46,104 @@ try {
       });
     try {
       await plugin.openSearch();
+      const command = app.commands.listCommands().find((item) => item.id === 'thingsmd:quick-find');
       const modal = plugin.searchModal;
       modal.input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
-      return { count: modal.results.length, selected: modal.index };
+      return { count: modal.results.length, selected: modal.index, name: command.name };
     } finally {
       plugin.records = original;
       plugin.searchModal?.close();
       release?.([]);
     }
   });
+  assert.equal(initialNavigation.name, 'ThingsMD: Quick find');
   assert.ok(initialNavigation.count > 1);
   assert.equal(initialNavigation.selected, 1, 'Arrow navigation works while the index is loading');
-  await page.locator('[aria-label="Quick Find tasks"]').click();
+  await page.locator('[aria-label="Quick find tasks"]').click();
   await input().fill(prefix);
   await result(prefix + ' Tickets').waitFor();
-  assert.equal(await result(prefix + ' Logged').count(), 0);
-  assert.equal(await result(prefix + ' Deleted').count(), 0);
+  await result(prefix + ' Logged').waitFor();
+  assert.equal(
+    await modal().getByRole('option').last().locator('.ot-search-title').textContent(),
+    prefix + ' Deleted',
+  );
+  await result(prefix + ' Deleted')
+    .getByText('Trash', { exact: true })
+    .waitFor();
   await result(prefix + ' Tickets')
     .filter({ hasText: prefix + '.md'.replace('.md', '') + ' · Anytime' })
     .waitFor();
   await page.screenshot({ path: 'artifacts/search-desktop.png' });
+  await input().fill(prefix + ' checklist');
+  await result(prefix + ' Tickets').waitFor();
   await input().fill(prefix + ' secret');
-  await modal().getByRole('button', { name: 'Continue Search' }).click();
-  await modal().locator('.ot-search-more').waitFor({ state: 'hidden' });
   await result(prefix + ' Tickets').waitFor();
   assert.equal(await modal().locator('.ot-search-status').textContent(), '1 result');
   await result(prefix + ' Tickets').click();
-  await page.locator('.workspace-leaf.mod-active .ot-title-input').waitFor();
-  assert.equal(
-    await page.locator('.workspace-leaf.mod-active .ot-title-input').inputValue(),
-    prefix + ' Tickets',
-  );
+  await modal().waitFor({ state: 'hidden' });
+  const projectRow = page.locator('.workspace-leaf.mod-active .ot-task:focus');
+  assert.equal(await projectRow.getAttribute('data-task-id'), state.tasks[0].meta.id);
+  assert.equal(await projectRow.locator('.ot-title-input').count(), 0);
   assert.equal(await page.evaluate(() => app.workspace.activeLeaf.view.file?.path), state.path);
-  await page.locator('.workspace-leaf.mod-active .ot-title-input').press('Enter');
   await page.evaluate(() => app.plugins.getPlugin('thingsmd').openSearch());
   await input().fill(prefix + ' Inbox');
   await result(prefix + ' Inbox').waitFor();
   await input().press('Enter');
-  await page.locator('.workspace-leaf.mod-active .ot-title-input').waitFor();
-  assert.equal(
-    await page.locator('.workspace-leaf.mod-active .ot-title-input').inputValue(),
-    prefix + ' Inbox',
+  await modal().waitFor({ state: 'hidden' });
+  const inboxRow = page.locator(
+    `.workspace-leaf.mod-active [data-task-id="${state.tasks[1].meta.id}"]`,
   );
-  await page.locator('.workspace-leaf.mod-active .ot-title-input').press('Enter');
+  const highlighted = await inboxRow.evaluate(async (row) => {
+    const line = row.querySelector('.ot-task-line');
+    const animation = line.getAnimations()[0];
+    const main = row.closest('.ot-main');
+    const rect = line.getBoundingClientRect();
+    const bounds = main.getBoundingClientRect();
+    const visible = rect.top >= bounds.top && rect.bottom <= bounds.bottom;
+    const scrolled = main.scrollTop > 0;
+    const focused = row === document.activeElement;
+    await animation.finished;
+    const current = document.activeElement;
+    return (
+      visible &&
+      focused &&
+      current.matches('.ot-task.is-selected[aria-selected="true"][aria-expanded="false"]') &&
+      current.dataset.taskId === row.dataset.taskId &&
+      scrolled &&
+      line.getAnimations().length === 0
+    );
+  });
+  assert.ok(
+    highlighted,
+    'Search scrolls to and focuses the task; its hint expires while selection stays',
+  );
+  await page.evaluate(() => app.workspace.activeLeaf.view.render());
+  assert.ok(await inboxRow.evaluate((row) => row === document.activeElement));
+  await page.keyboard.press('Enter');
+  assert.equal(await inboxRow.locator('.ot-title-input').inputValue(), prefix + ' Inbox');
+  await inboxRow.locator('.ot-title-input').press('Enter');
   await page.evaluate(() => app.plugins.getPlugin('thingsmd').openSearch());
   await input().fill(prefix + ' Logged');
-  await modal().getByRole('button', { name: 'Continue Search' }).click();
   await result(prefix + ' Logged').click();
   await page
     .locator('.workspace-leaf.mod-active .ot-list-heading h1')
     .filter({ hasText: 'Logbook' })
     .waitFor();
+  await modal().waitFor({ state: 'hidden' });
+  const loggedRow = page.locator('.workspace-leaf.mod-active .ot-archive-task.is-selected:focus');
+  assert.equal(await loggedRow.getAttribute('data-task-id'), state.tasks[2].meta.id);
+  assert.equal(await loggedRow.getAttribute('aria-expanded'), 'false');
+  await page.evaluate(() => app.plugins.getPlugin('thingsmd').openSearch());
+  await input().fill(prefix + ' Deleted');
+  await result(prefix + ' Deleted').click();
+  await modal().waitFor({ state: 'hidden' });
+  assert.equal(await page.evaluate(() => app.workspace.activeLeaf.view.page), 'trash');
+  assert.equal(
+    await page
+      .locator('.workspace-leaf.mod-active .ot-task.is-selected:focus')
+      .getAttribute('data-task-id'),
+    state.tasks[3].meta.id,
+  );
   await page.setViewportSize({ width: 390, height: 844 });
   await page.evaluate(() => app.workspace.leftSplit.collapse());
   await page.evaluate(() => app.plugins.getPlugin('thingsmd').openSearch());
@@ -175,7 +224,7 @@ try {
   });
   assert.equal(reopened, true, 'Reopening during navigation creates a fresh search dialog');
   console.log(
-    'PASS search: fast/broad scopes, project task opening, Inbox editing, Logbook navigation, desktop/mobile layout and Escape.',
+    'PASS search: single-stage search, project task opening, Inbox editing, Logbook navigation, desktop/mobile layout and Escape.',
   );
 } finally {
   await page.evaluate(async (state) => {

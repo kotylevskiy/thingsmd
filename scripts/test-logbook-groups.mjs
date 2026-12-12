@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { connectTestVault } from './obsidian-connection.mjs';
 const require = createRequire(import.meta.url);
+const { WEEK_START_OPTIONS } = require('../plugin/settings/settings-model.cjs');
 const { logbookGroups } = require('../plugin/lists/logbook-groups.cjs');
 const { addDays } = require('../plugin/shared/local-date.cjs');
 const { dayKey } = require('../plugin/shared/vault-time.cjs');
@@ -9,11 +10,15 @@ const prefix = `Logbook grouping ${Date.now()}`;
 const now = new Date();
 const today = dayKey(now, 'UTC');
 // Keep three days ago in the current week regardless of when the test runs.
-const weekStartsOn = (now.getUTCDay() - 3 + 7) % 7;
+const daysSinceWeekStart = (firstDay) => (now.getUTCDay() - firstDay + 7) % 7;
+const weekStartsOn = WEEK_START_OPTIONS.find((firstDay) => daysSinceWeekStart(firstDay) >= 3);
+const lastWeekAge = daysSinceWeekStart(weekStartsOn) + 1;
 const { browser, page } = await connectTestVault({
   settings: { logbook: 'immediately', timeZone: 'UTC', weekStartsOn },
 });
-const stamps = [0, 1, 3, 6, 7, 40, 400].map((age) => `${addDays(today, -age)}T12:00:00Z`);
+const stamps = [0, 1, 3, lastWeekAge, lastWeekAge + 1, 40, 400].map(
+  (age) => `${addDays(today, -age)}T12:00:00Z`,
+);
 let tasks = [];
 try {
   tasks = await page.evaluate(

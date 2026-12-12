@@ -151,24 +151,14 @@ test('settings leave deferred and reload-placeholder tabs unloaded and update th
   assert.deepEqual(dormant.view, {});
 });
 
-test('mobile navigation changes only after its preference is saved', async () => {
-  const { plugin } = await fixture();
-  const applied = [];
-  plugin.app = { workspace: { getLeavesOfType: () => [] } };
-  plugin.mountListLinks = () => {};
-  plugin.tasksChanged = () => {};
-  plugin.maintainArchives = async () => {};
-  plugin.refreshMobileNavigation = () => applied.push(plugin.settings.mobileTaskNavigation);
-  plugin.saveData = async () => {
-    throw new Error('Disk full');
-  };
-  await assert.rejects(plugin.updateSettings({ mobileTaskNavigation: true }), /Disk full/);
-  assert.equal(plugin.settings.mobileTaskNavigation, false);
-  assert.deepEqual(applied, []);
-  plugin.saveData = async () => {};
-  await plugin.updateSettings({ mobileTaskNavigation: true });
-  await plugin.updateSettings({ mobileTaskNavigation: false });
-  assert.deepEqual(applied, [true, false]);
+test('loading removes the retired mobile toolbar setting while preserving other saved data', async () => {
+  for (const mobileTaskNavigation of [true, false]) {
+    const data = { timeZone: 'UTC', extra: 'keep', mobileTaskNavigation };
+    const { plugin, writes } = await fixture(data);
+    assert.equal(Object.hasOwn(plugin.settings, 'mobileTaskNavigation'), false);
+    assert.deepEqual(writes, [{ timeZone: 'UTC', extra: 'keep' }]);
+    assert.equal((await fixture(writes[0])).writes.length, 0);
+  }
 });
 
 test('calendar edits resolve against committed settings without losing concurrent fields or removals', async () => {

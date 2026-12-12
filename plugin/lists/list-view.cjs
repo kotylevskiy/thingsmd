@@ -169,6 +169,12 @@ class ThingsMDView extends ItemView {
       ? require('../tasks/project-progress.cjs').projectProgress(records)
       : new Map();
     const scroll = this.contentEl.querySelector('.ot-main')?.scrollTop || 0;
+    const focused = this.contentEl.ownerDocument.activeElement;
+    const restoreRowFocus =
+      this.contentEl.contains(focused) &&
+      focused.matches('.ot-task.is-selected') &&
+      focused.dataset.taskId === this.selected &&
+      focused.dataset.occurrence === this.selectedOccurrence;
     this.contentEl.empty();
     this.contentEl.addClass('ot-root');
     const shell = this.contentEl.createDiv('ot-shell');
@@ -218,6 +224,7 @@ class ThingsMDView extends ItemView {
     this.renderCalendars();
     if (['today', 'upcoming'].includes(this.page)) void this.plugin.calendar?.refreshAll();
     main.scrollTop = scroll;
+    if (restoreRowFocus) this.selectedRow()?.focus({ preventScroll: true });
   }
   renderCalendars() {
     if (!this.plugin.calendar || this.closed) return;

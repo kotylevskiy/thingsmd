@@ -36,7 +36,7 @@ try {
         app: { workspace: {} },
         settings: { enableWaiting: true },
         renderTaskNotes: window.renderTaskNotesFixture,
-        captureDestination: async () => null,
+        captureDestination: async (fields) => ({ destination: fields.project }),
         createTask: async (fields, id, body = '') => {
           const task = { meta: fields, body };
           window.captureSaved.push(task);

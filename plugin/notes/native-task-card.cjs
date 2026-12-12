@@ -143,7 +143,7 @@ module.exports = function nativeTaskCard(
     };
     row.onclick = (e) => {
       if (!card.taskDraft && !interactive(e.target)) {
-        if (!view || Platform.isMobile || e.pointerType === 'touch') open();
+        if (Platform.isMobile || e.pointerType === 'touch') open();
         else row.focus();
       }
     };

@@ -15,7 +15,6 @@ test('archive settings default safely and validate saved values', () => {
     showProjectProgress: true,
     showWaitingInToday: true,
     enableWaiting: false,
-    mobileTaskNavigation: false,
     weekStartsOn: null,
     timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
   });
@@ -26,11 +25,6 @@ test('week start accepts regional defaults and falls back to automatic for unsup
     assert.equal(settings({ weekStartsOn }).weekStartsOn, weekStartsOn);
   for (const weekStartsOn of [undefined, null, '0', false, -1, 2, 3, 4, 7, 0.5])
     assert.equal(settings({ weekStartsOn }).weekStartsOn, null);
-});
-test('mobile navigation overrides require explicit opt-in', () => {
-  for (const value of [undefined, null, false, 'true', 1])
-    assert.equal(settings({ mobileTaskNavigation: value }).mobileTaskNavigation, false);
-  assert.equal(settings({ mobileTaskNavigation: true }).mobileTaskNavigation, true);
 });
 test('logging supports manual, immediate, daily, weekly, monthly and explicit logging', () => {
   const m = { status: 'done', completed: new Date(2026, 0, 31, 23, 59).toISOString() };

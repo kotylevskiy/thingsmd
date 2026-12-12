@@ -82,9 +82,9 @@ try {
       assert.ok(!meta.when, `${context} falls back to Inbox capture`);
     if (['source', 'preview'].includes(context)) assert.equal(tasks[0].meta.project, note);
     console.log(`PASS New task ribbon from ${context}`);
-    await page.locator('.side-dock-ribbon-action[aria-label="Quick Find tasks"]').click();
+    await page.locator('.side-dock-ribbon-action[aria-label="Quick find tasks"]').click();
     const search = page.locator('.ot-search-modal');
-    await search.getByLabel('Quick Find', { exact: true }).fill(`${prefix} ${context}`);
+    await search.getByLabel('Quick find', { exact: true }).fill(`${prefix} ${context}`);
     await search
       .locator('.ot-search-result')
       .filter({ hasText: `${prefix} ${context}` })

@@ -1,55 +1,24 @@
 import assert from 'node:assert/strict';
 import { browserFixture } from './browser-fixture.mjs';
-import { connectTestVault, settingsPage } from './obsidian-connection.mjs';
+import { connectTestVault } from './obsidian-connection.mjs';
 import { waitForAsync } from './wait-for-async.mjs';
 
 const fixture = process.argv.includes('--fixture');
 const browserType =
-  process.env.THINGSMD_TEST_BROWSER === 'webkit'
+  process.argv.includes('--webkit') || process.env.THINGSMD_TEST_BROWSER === 'webkit'
     ? (await import(process.env.THINGSMD_PLAYWRIGHT_MODULE || 'playwright-core')).webkit
     : undefined;
 const { browser, page } = fixture
   ? await browserFixture({ browserType, pageOptions: { hasTouch: true } })
   : await connectTestVault();
 page.setDefaultTimeout(10000);
-const label = 'Use task actions in mobile navigation';
 const prefix = `Mobile navigation ${Date.now()}`;
 const nav = page.locator('.mobile-navbar');
 const create = nav.locator('.mobile-navbar-action-new-tab');
 const search = nav.locator('.mobile-navbar-action-quick-switcher');
-const checkSearchIcon = async () => {
-  assert.equal(
-    await search
-      .locator('.clickable-icon')
-      .evaluate(
-        (element) =>
-          element.dataset.icon === 'thingsmd-task-search' ||
-          !!element.querySelector('svg.thingsmd-task-search'),
-      ),
-    true,
-    'Search uses the task-search icon',
-  );
-};
 const errors = [];
 page.on('pageerror', (error) => errors.push(error.message));
-let original, wasMobile, touch;
-const snapshot = () =>
-  nav.evaluate((root) =>
-    [...root.querySelectorAll('.mobile-navbar-action')].map((action) => {
-      const copy = action.cloneNode(true);
-      // The host adds transient touch feedback independently of this plugin.
-      copy
-        .querySelectorAll('.mobile-tap')
-        .forEach((element) => element.classList.remove('mobile-tap'));
-      return {
-        className: copy.className,
-        attributes: ['aria-label', 'title', 'role', 'tabindex'].map((name) =>
-          copy.getAttribute(name),
-        ),
-        html: copy.innerHTML,
-      };
-    }),
-  );
+let wasMobile, touch, newTabTaskPath;
 const ready = () =>
   page.waitForFunction(
     () => window.app?.workspace?.layoutReady && app.plugins?.getPlugin('thingsmd')?._loaded,
@@ -61,20 +30,7 @@ async function mobile(value) {
   await page.waitForFunction((origin) => performance.timeOrigin !== origin, origin);
   await ready();
 }
-async function toggle(value) {
-  await page.evaluate(
-    ({ fixture, value }) => {
-      if (fixture) {
-        window.mobileNavPlugin.settings.mobileTaskNavigation = value;
-        window.mobileNavPlugin.refreshMobileNavigation();
-      } else
-        return app.plugins.getPlugin('thingsmd').updateSettings({ mobileTaskNavigation: value });
-    },
-    { fixture, value },
-  );
-}
 async function tap(control) {
-  if (fixture) return control.tap();
   await page.waitForFunction(
     (selector) => {
       const element = document.querySelector(selector);
@@ -96,264 +52,246 @@ async function tap(control) {
 try {
   await page.setViewportSize({ width: 390, height: 844 });
   if (fixture) {
-    await page.addStyleTag({
-      content:
-        '.mobile-navbar-actions{display:flex}.mobile-navbar-action{width:50px;height:44px}.mobile-navbar-action .clickable-icon{display:block;width:100%;height:100%}',
-    });
     await page.evaluate(() => {
-      const host = window.loadPluginModule('obsidian');
-      host.Platform.isMobile = true;
-      window.mobileNavCalls = { create: 0, search: 0, native: 0, touch: 0 };
-      window.buildMobileNav = () => {
-        document.querySelector('.mobile-navbar')?.remove();
-        const bar = document.body.createDiv('mobile-navbar').createDiv('mobile-navbar-actions');
-        for (const name of ['back', 'forward', 'quick-switcher', 'new-tab', 'tabs', 'menu']) {
-          const action = bar.createDiv(`mobile-navbar-action mobile-navbar-action-${name}`);
-          action.setAttribute('aria-label', `Host ${name}`);
-          action.createSpan('clickable-icon').textContent = name;
-          action.onclick = () => window.mobileNavCalls.native++;
-          action.addEventListener('touchstart', () => window.mobileNavCalls.touch++);
-        }
-      };
-      window.buildMobileNav();
-      const callbacks = [];
-      window.mobileNavPlugin = {
-        settings: { mobileTaskNavigation: false },
-        app: { workspace: { onLayoutReady: (callback) => callback() } },
-        register: (callback) => callbacks.push(callback),
-        capture: () => {
-          window.mobileNavCalls.create++;
-        },
-        openSearch: async () => {
-          window.mobileNavCalls.search++;
+      window.loadPluginModule('obsidian').Platform.isMobile = true;
+      const containerEl = document.body.createDiv();
+      containerEl.createDiv('empty-state-action-list').createEl('button', {
+        cls: 'empty-state-action',
+        text: 'New note',
+      });
+      const leaf = {
+        view: { containerEl, getViewType: () => 'empty' },
+        setViewState: async (state) => {
+          if (!window.firstOpenAttempted) {
+            window.firstOpenAttempted = true;
+            throw new Error('Fixture: cannot open task note');
+          }
+          window.newTaskState = state;
         },
       };
-      window.unloadMobileNav = () => callbacks.splice(0).forEach((callback) => callback());
-      window.loadPluginModule('./mobile-navigation.cjs')(window.mobileNavPlugin);
+      const workspace = {
+        activeLeaf: leaf,
+        getLeavesOfType: () => [leaf],
+        onLayoutReady: (callback) => {
+          callback();
+          callback();
+        },
+        on: () => ({}),
+      };
+      const plugin = {
+        app: { workspace },
+        registerEvent: () => {},
+        register: (callback) => {
+          window.removeTaskAction = callback;
+        },
+        captureDestination: async () => ({ destination: 'Daily.md' }),
+        transferTask: async ({ id, destination }) => {
+          window.placements = [...(window.placements || []), [id, destination]];
+        },
+        createTask: async () => {
+          window.newTaskCreations = (window.newTaskCreations || 0) + 1;
+          await new Promise((resolve) => {
+            window.finishTaskCreation = resolve;
+          });
+          return { file: { path: 'ThingsMD/fixture.md' }, meta: { id: 'fixture' } };
+        },
+      };
+      window.loadPluginModule('./new-tab.cjs')(plugin);
     });
+    const action = page.getByRole('button', { name: 'New task', exact: true });
+    assert.equal(await action.count(), 1, 'Repeated mounting adds one action');
+    await action.tap();
+    assert.equal(await action.isDisabled(), true);
+    await action.evaluate((button) => button.click());
+    await page.evaluate(() => window.finishTaskCreation());
+    await page.waitForFunction(() => window.notices.includes('Fixture: cannot open task note'));
+    assert.equal(await action.isEnabled(), true);
+    await action.press('Enter');
+
+    assert.equal(await page.evaluate(() => window.newTaskCreations), 1);
+    assert.deepEqual(await page.evaluate(() => window.placements), [['fixture', 'Daily.md']]);
+    assert.deepEqual(await page.evaluate(() => window.newTaskState), {
+      type: 'markdown',
+      state: { file: 'ThingsMD/fixture.md', mode: 'source', source: false },
+      active: true,
+    });
+    await page.evaluate(() => window.removeTaskAction());
+    assert.equal(await action.count(), 0);
   } else {
-    original = await page.evaluate(() => ({ ...app.plugins.getPlugin('thingsmd').settings }));
     wasMobile = await page.evaluate(() => !!localStorage.getItem('EmulateMobile'));
-    await toggle(false);
     await mobile(true);
-    await page.evaluate(() => app.plugins.getPlugin('thingsmd').openList('inbox'));
     await page.evaluate(() => app.workspace.leftSplit.collapse());
     touch = await page.context().newCDPSession(page);
     await touch.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
-  }
-  await nav.waitFor();
-  const baseline = await snapshot();
-  assert.notEqual(await create.getAttribute('aria-label'), 'New task', 'Disabled by default');
-  if (fixture) {
-    await tap(create);
-    assert.equal(await page.evaluate(() => window.mobileNavCalls.native), 1);
-    await page.evaluate(() => {
-      window.mobileNavCalls.native = 0;
-      window.mobileNavCalls.touch = 0;
-    });
-    await toggle(true);
-  } else {
-    await page.evaluate(() => {
-      app.setting.open();
-      app.setting.openTabById('thingsmd');
-    });
-    const settings = await settingsPage(page);
-    await settings.getByLabel(label, { exact: true }).click();
-    await waitForAsync(
-      page,
-      async () =>
-        (await app.plugins.getPlugin('thingsmd').loadData())?.mobileTaskNavigation === true,
-    );
-    await page.evaluate(() => app.setting.close());
-  }
-  await page.waitForFunction(
-    () =>
-      document.querySelector('.mobile-navbar-action-new-tab')?.getAttribute('aria-label') ===
-      'New task',
-  );
-  assert.equal(await search.getAttribute('aria-label'), 'Search Tasks');
-  await checkSearchIcon();
-  const unchanged = (await snapshot()).filter(
-    (action) => !/mobile-navbar-action-(new-tab|quick-switcher)/.test(action.className),
-  );
-  assert.deepEqual(
-    unchanged,
-    baseline.filter(
-      (action) => !/mobile-navbar-action-(new-tab|quick-switcher)/.test(action.className),
-    ),
-    'Back, Forward, Tabs and Menu stay unchanged',
-  );
-  const beforeCapture =
-    !fixture &&
-    (await page.evaluate(() => ({
-      leaves: app.workspace.getLeavesOfType('empty').length,
-      notes: app.vault
-        .getMarkdownFiles()
-        .map((file) => file.path)
-        .sort(),
-    })));
-  await tap(create);
-  if (fixture) {
-    await page.waitForFunction(() => window.mobileNavCalls.create === 1);
-    assert.deepEqual(
-      await page.evaluate(() => [window.mobileNavCalls.native, window.mobileNavCalls.touch]),
-      [0, 0],
-      'Host tap and long-press handlers are suppressed',
-    );
-    await search.press('Enter');
-    await page.waitForFunction(() => window.mobileNavCalls.search === 1);
-    await create.press('Space');
-    await page.waitForFunction(() => window.mobileNavCalls.create === 2);
-    await tap(search);
-    await page.waitForFunction(() => window.mobileNavCalls.search === 2);
-    await page.evaluate(() => window.buildMobileNav());
-    await page.waitForFunction(
-      () =>
-        document.querySelector('.mobile-navbar-action-new-tab')?.getAttribute('aria-label') ===
-        'New task',
-    );
-    await tap(create);
-    await page.waitForFunction(() => window.mobileNavCalls.create === 3);
-    await checkSearchIcon();
-  } else {
-    const capture = page.locator('.ot-capture-modal');
-    await capture.waitFor();
-    assert.equal(await capture.count(), 1);
-    await capture.getByLabel('Task title', { exact: true }).fill(prefix);
-    await capture.getByRole('button', { name: 'Save', exact: true }).click();
-    await capture.waitFor({ state: 'detached' });
-    const after = await page.evaluate(
-      async (prefix) => ({
-        leaves: app.workspace.getLeavesOfType('empty').length,
-        notes: app.vault
-          .getMarkdownFiles()
-          .map((file) => file.path)
-          .sort(),
-        tasks: (await app.plugins.getPlugin('thingsmd').taskRecords())
-          .filter((task) => task.meta.title === prefix)
-          .map((task) => task.file.path),
-      }),
-      prefix,
-    );
-    assert.equal(after.tasks.length, 1);
-    assert.equal(after.leaves, beforeCapture.leaves, 'No native New tab action');
-    assert.deepEqual(
-      after.notes,
-      [...beforeCapture.notes, ...after.tasks].sort(),
-      'Only the task note was created',
-    );
-    await tap(search);
-    const find = page.locator('.ot-search-modal');
-    await find.getByLabel('Quick Find', { exact: true }).fill(prefix);
-    await find.locator('.ot-search-result').filter({ hasText: prefix }).waitFor();
-    await page.keyboard.press('Escape');
-    await find.waitFor({ state: 'detached' });
-    await create.press('Enter');
-    await capture.waitFor();
-    await capture.getByRole('button', { name: 'Cancel', exact: true }).click();
-    await page.reload();
-    await ready();
-    await page.waitForFunction(
-      () =>
-        document
-          .querySelector('.mobile-navbar-action-quick-switcher')
-          ?.getAttribute('aria-label') === 'Search Tasks',
-    );
-    assert.equal(
-      await page.evaluate(() => app.plugins.getPlugin('thingsmd').settings.mobileTaskNavigation),
-      true,
-    );
-    await tap(search);
-    await find.waitFor();
-    await checkSearchIcon();
-    await page.keyboard.press('Escape');
-    await find.waitFor({ state: 'detached' });
-  }
-  await toggle(false);
-  const restored = await snapshot();
-  assert.deepEqual(
-    restored.filter((action) =>
-      /mobile-navbar-action-(new-tab|quick-switcher)/.test(action.className),
-    ),
-    baseline.filter((action) =>
-      /mobile-navbar-action-(new-tab|quick-switcher)/.test(action.className),
-    ),
-    'Disabling restores the original DOM attributes and content',
-  );
-  await toggle(true);
-  await page.evaluate(
-    (fixture) => (fixture ? window.unloadMobileNav() : app.plugins.disablePlugin('thingsmd')),
-    fixture,
-  );
-  assert.notEqual(
-    await create.getAttribute('aria-label'),
-    'New task',
-    'Unload restores host actions',
-  );
-  if (fixture) {
-    await tap(create);
-    assert.equal(await page.evaluate(() => window.mobileNavCalls.native), 1);
-    await tap(search);
-    assert.equal(await page.evaluate(() => window.mobileNavCalls.native), 2);
-    // Desktop must remain untouched even when the saved preference is enabled.
-    await page.evaluate(() => {
-      window.loadPluginModule('obsidian').Platform.isMobile = false;
-      window.loadPluginModule('./mobile-navigation.cjs')(window.mobileNavPlugin);
-    });
-    assert.notEqual(await create.getAttribute('aria-label'), 'New task');
-  } else {
     await tap(search);
     await page.locator('.prompt-input').waitFor();
-    assert.equal(
-      await page.locator('.ot-search-modal').count(),
-      0,
-      'Original Quick switcher restored',
-    );
+    assert.equal(await page.locator('.ot-search-modal').count(), 0);
     await page.keyboard.press('Escape');
-    await page.evaluate(() => app.plugins.enablePluginAndSave('thingsmd'));
-    await ready();
-    await page.waitForFunction(
-      () =>
-        document.querySelector('.mobile-navbar-action-new-tab')?.getAttribute('aria-label') ===
-        'New task',
+    await tap(create);
+    const newTab = page.locator('.workspace-leaf.mod-active .empty-state-action-list');
+    await newTab.getByRole('button', { name: 'New note', exact: true }).waitFor();
+    const taskButton = newTab.getByRole('button', { name: 'New task', exact: true });
+    await taskButton.waitFor();
+    await page.screenshot({ path: 'artifacts/mobile-new-tab-task.png' });
+    const tabId = await page.evaluate(() => app.workspace.activeLeaf.id);
+    await tap(taskButton);
+    const title = page.locator(
+      '.workspace-leaf.mod-active .inline-title.ot-task-note-title:visible',
     );
+    await title.waitFor();
+    newTabTaskPath = await page.evaluate(() => app.workspace.activeLeaf.view.file.path);
+    assert.equal(await page.evaluate(() => app.workspace.activeLeaf.id), tabId);
+    assert.equal(await title.innerText(), '');
+    await title.fill(prefix + ' full view');
+    await title.press('Enter');
+    await waitForAsync(
+      page,
+      async ({ path, prefix }) =>
+        (await app.plugins.getPlugin('thingsmd').taskRecords()).some(
+          (t) => t.file.path === path && t.meta.title === prefix + ' full view',
+        ),
+      { path: newTabTaskPath, prefix },
+    );
+    const editor = page.locator('.workspace-leaf.mod-active .cm-content:visible');
+    await editor.focus();
+    await page.keyboard.press('Meta+End');
+    await page.keyboard.insertText('Mobile task description');
+    await page.evaluate(() => app.workspace.activeLeaf.view.save());
+    await waitForAsync(
+      page,
+      async (path) =>
+        (await app.plugins.getPlugin('thingsmd').taskRecords()).some(
+          (t) => t.file.path === path && t.body.includes('Mobile task description'),
+        ),
+      newTabTaskPath,
+    );
+    await page.evaluate(() => app.plugins.getPlugin('thingsmd').openList('inbox'));
+    await page.getByRole('option', { name: prefix + ' full view', exact: true }).waitFor();
+    await page.evaluate(
+      async ({ tabId, path }) => {
+        app.workspace.getLeafById(tabId).detach();
+        await app.plugins.getPlugin('thingsmd').deleteTask(path);
+      },
+      { tabId, path: newTabTaskPath },
+    );
+    // Start without today's note, then capture again into the same templated note.
+    const original = await page.evaluate(async (folder) => {
+      const plugin = app.plugins.getPlugin('thingsmd');
+      const daily = app.internalPlugins.getPluginById('daily-notes').instance;
+      const before = {
+        options: { ...daily.options },
+        destination: plugin.settings.captureDestination,
+      };
+      await app.vault.createFolder(folder);
+      await app.vault.create(folder + '/Template.md', '# Daily plan\n\nExisting text.\n');
+      daily.options = {
+        ...daily.options,
+        folder,
+        format: 'YYYY-MM-DD',
+        template: folder + '/Template.md',
+      };
+      await plugin.updateSettings({ captureDestination: 'daily-note' });
+      return before;
+    }, prefix);
+    const created = [];
+    try {
+      for (let i = 0; i < 2; i++) {
+        await tap(create);
+        await taskButton.waitFor();
+        const leaf = await page.evaluate(() => app.workspace.activeLeaf.id);
+        await tap(taskButton);
+        await title.waitFor();
+        const task = await page.evaluate(() => ({
+          path: app.workspace.activeLeaf.view.file.path,
+          leaf: app.workspace.activeLeaf.id,
+        }));
+        created.push(task.path);
+        assert.equal(task.leaf, leaf);
+        await title.fill(prefix + ' daily ' + i);
+        await title.press('Enter');
+        await waitForAsync(
+          page,
+          async ({ path, folder }) => {
+            const p = app.plugins.getPlugin('thingsmd');
+            const task = (await p.taskRecords()).find((t) => t.file.path === path);
+            if (!task?.meta.project?.startsWith(folder + '/')) return false;
+            const text = await app.vault.adapter.read(task.meta.project);
+            return text.includes('Existing text.') && text.split(path.slice(0, -3)).length === 2;
+          },
+          { path: task.path, folder: prefix },
+        );
+        await page.evaluate((id) => app.workspace.getLeafById(id).detach(), leaf);
+      }
+      const files = await page.evaluate(
+        (folder) =>
+          app.vault
+            .getMarkdownFiles()
+            .filter((f) => f.parent.path === folder)
+            .map((f) => f.path),
+        prefix,
+      );
+      assert.equal(files.length, 2, 'One daily note and one template');
+      // Desktop mobile emulation lacks the native quick-actions bridge used during unload.
+      const dailyEnabled = await page.evaluate(() => {
+        const core = app.internalPlugins.getPluginById('daily-notes');
+        const previous = core.enabled;
+        core.enabled = false;
+        return previous;
+      });
+      try {
+        await tap(create);
+        await tap(taskButton);
+        await tap(
+          page
+            .locator('.modal')
+            .filter({ hasText: 'Daily notes core plugin is turned off' })
+            .getByRole('button', { name: 'OK' }),
+        );
+        await title.waitFor();
+        const task = await page.evaluate(async () => ({
+          path: app.workspace.activeLeaf.view.file.path,
+          destination: (await app.plugins.getPlugin('thingsmd').loadData()).captureDestination,
+          leaf: app.workspace.activeLeaf.id,
+        }));
+        created.push(task.path);
+        assert.equal(task.destination, 'inbox');
+        await title.fill(prefix + ' fallback');
+        await title.press('Enter');
+        await page.evaluate(() => app.plugins.getPlugin('thingsmd').openList('inbox'));
+        await page.getByRole('option', { name: prefix + ' fallback', exact: true }).waitFor();
+        await page.evaluate((id) => app.workspace.getLeafById(id)?.detach(), task.leaf);
+      } finally {
+        await page.evaluate(
+          (value) => (app.internalPlugins.getPluginById('daily-notes').enabled = value),
+          dailyEnabled,
+        );
+      }
+    } finally {
+      await page.evaluate(
+        async ({ before, paths, folder }) => {
+          const p = app.plugins.getPlugin('thingsmd');
+          app.internalPlugins.getPluginById('daily-notes').instance.options = before.options;
+          await p.updateSettings({ captureDestination: before.destination });
+          for (const path of paths) await p.deleteTask(path);
+          const f = app.vault.getAbstractFileByPath(folder);
+          if (f) await app.vault.delete(f, true);
+        },
+        { before: original, paths: created, folder: prefix },
+      );
+    }
   }
   assert.deepEqual(errors, []);
   console.log(
-    `PASS mobile navigation ${fixture ? browserType?.name() || 'chromium fixture' : 'real Obsidian mobile emulation'}: default-off, opt-in, touch/keyboard, task capture/search, reload/rebuild, disable/unload restoration, untouched other actions.`,
+    'PASS mobile new-tab task action' +
+      (fixture ? ' in browser fixture' : ' and native toolbar in Obsidian mobile emulation'),
   );
-} catch (error) {
-  console.error(error);
-  if (!fixture) {
-    console.log(
-      await page.evaluate(() => ({
-        capture: !!app.plugins.getPlugin('thingsmd')?.captureModal,
-        labels: [...document.querySelectorAll('.mobile-navbar-action')].map((element) =>
-          element.getAttribute('aria-label'),
-        ),
-        modals: [...document.querySelectorAll('.modal')].map((el) => el.className),
-      })),
-    );
-    await page.screenshot({ path: 'artifacts/mobile-navigation-failure.png' });
-  }
-  throw error;
 } finally {
-  if (fixture) await page.evaluate(() => window.unloadMobileNav?.());
-  else {
-    await page.evaluate(
-      async ({ original, prefix }) => {
-        app.setting.close();
-        if (!app.plugins.getPlugin('thingsmd')) await app.plugins.enablePluginAndSave('thingsmd');
-        const plugin = app.plugins.getPlugin('thingsmd');
-        plugin.captureModal?.close();
-        plugin.searchModal?.close();
-        if (original) await plugin.updateSettings(original);
-        await plugin.openList('inbox');
-        for (const task of await plugin.taskRecords())
-          if (task.meta.title.startsWith(prefix)) await plugin.deleteTask(task.file);
-      },
-      { original, prefix },
-    );
+  if (!fixture) {
+    if (newTabTaskPath)
+      await page.evaluate(async (path) => {
+        if (app.vault.getAbstractFileByPath(path))
+          await app.plugins.getPlugin('thingsmd').deleteTask(path);
+      }, newTabTaskPath);
     await touch?.send('Emulation.setTouchEmulationEnabled', { enabled: false });
     await touch?.detach();
     if (wasMobile !== undefined) await mobile(wasMobile);

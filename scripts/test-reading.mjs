@@ -38,11 +38,17 @@ try {
     'Reading task has no task-title tooltip',
   );
   await first.locator('.ot-task-title').click();
+  assert.equal(
+    await first.locator('.ot-task').evaluate((el) => el === document.activeElement),
+    true,
+  );
+  assert.equal(await first.locator('.ot-title-input').count(), 0);
+  await first.locator('.ot-task-title').dblclick();
   await first.locator('.ot-title-input').waitFor();
   assert.equal(
     await first.locator('.ot-title-input').evaluate((e) => e === document.activeElement),
     true,
-    'A single Reading-view title click opens editing directly',
+    'Double-clicking opens the selected task for editing',
   );
   assert.equal(await page.evaluate(() => app.workspace.activeLeaf.view.getMode()), 'preview');
   await first.locator('.ot-title-input').fill('Reading updated');
@@ -65,7 +71,8 @@ try {
     app.workspace.setActiveLeaf(leaf, { focus: true });
   }, fixture);
   await first.locator('.ot-task').click();
-  await first.locator('.ot-title-input').focus();
+  await page.keyboard.press('Enter');
+  await first.locator('.ot-title-input').waitFor();
   await first.locator('.ot-title-input').press('Enter');
   await first.locator('.is-expanded').waitFor({ state: 'hidden' });
   assert.equal(await first.locator('.ot-task').evaluate((e) => e === document.activeElement), true);

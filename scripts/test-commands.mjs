@@ -359,7 +359,6 @@ try {
       const view = app.workspace.activeLeaf?.view;
       return {
         mobile: document.body.classList.contains('is-mobile'),
-        navigationOverride: plugin.settings.mobileTaskNavigation,
         captureError: plugin.captureModal?.contentEl.querySelector('.ot-save-error')?.textContent,
         captureSaving: !!plugin.captureModal?.saving,
         captureFields: plugin.captureModal?.fields,

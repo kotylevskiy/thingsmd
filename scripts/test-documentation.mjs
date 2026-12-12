@@ -39,13 +39,18 @@ async function checkAppearance(page, theme) {
     assert.ok(height <= limit + 1);
     assert.ok(width <= column + 1);
   }
-  const video = page.locator('.hero-demo video');
-  assert.ok((await video.getAttribute('poster')).endsWith('/cover-screencast' + suffix + '.jpg'));
-  assert.ok(
-    (await video.locator('source').first().getAttribute('src')).endsWith(
-      '/cover-screencast' + suffix + '.webm',
-    ),
-  );
+  // WebKit can update picture sources before delivering the media-query change
+  // event that switches the video poster and source.
+  await page.waitForFunction((suffix) => {
+    const video = document.querySelector('.hero-demo video');
+    return (
+      video?.getAttribute('poster')?.endsWith('/cover-screencast' + suffix + '.jpg') &&
+      video
+        .querySelector('source')
+        ?.getAttribute('src')
+        ?.endsWith('/cover-screencast' + suffix + '.webm')
+    );
+  }, suffix);
 }
 
 try {

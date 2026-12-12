@@ -82,7 +82,25 @@
   cursor: pointer;
   color: var(--text-normal);
 }
-.ot-task-conflict-details > summary:focus-visible {
+.ot-task-conflict-details > button.ot-task-conflict-collapse {
+  display: block;
+  margin-top: var(--size-4-2);
+  min-height: 24px;
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  text-decoration: underline;
+  cursor: pointer;
+}
+.ot-task-conflict-details > button.ot-task-conflict-collapse:hover {
+  color: var(--text-normal);
+}
+.ot-task-conflict-details > summary:focus-visible,
+.ot-task-conflict-details > button.ot-task-conflict-collapse:focus-visible {
   outline: 2px solid var(--interactive-accent);
   outline-offset: 3px;
   border-radius: var(--radius-s);
@@ -1991,7 +2009,7 @@ input.ot-task-marker[type='checkbox']::after,
   fill: none;
 }
 
-/* Quick Find: quiet list rows, contextual subtitles, and host theme colors. */
+/* Quick find: quiet list rows, contextual subtitles, and host theme colors. */
 .modal.ot-search-modal {
   width: min(560px, calc(100vw - var(--size-4-4)));
   max-width: calc(100vw - var(--size-4-4));
@@ -2045,28 +2063,12 @@ input.ot-task-marker[type='checkbox']::after,
   overflow-wrap: anywhere;
 }
 .ot-search-context,
-.ot-search-status,
-.ot-search-scope {
+.ot-search-status {
   color: var(--text-muted);
   font-size: var(--font-ui-smaller);
 }
-.ot-search-scope:not(:empty) {
-  margin-top: var(--size-4-2);
-}
-.ot-search-scope {
-  display: flex;
-  gap: var(--size-4-2);
-  align-items: center;
-  flex-wrap: wrap;
-}
 .ot-search-context {
   margin-top: var(--size-2-1);
-}
-.ot-search-more {
-  width: 100%;
-}
-.ot-search-modal .ot-search-more[hidden] {
-  display: none;
 }
 .ot-search-status {
   padding-top: var(--size-4-2);
@@ -2146,11 +2148,6 @@ input.ot-task-marker[type='checkbox']::after,
 .is-mobile .ot-capture-actions button {
   min-width: 96px;
 }
-.ot-setting-badge {
-  margin-inline-start: var(--size-4-2);
-  vertical-align: middle;
-}
-
 /* Explorer presentation does not change indexing or the selected sort order. */
 .nav-folder.ot-task-folder-hidden {
   display: none;

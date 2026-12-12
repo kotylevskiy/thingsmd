@@ -30,7 +30,7 @@ function fixture(body = '') {
   const writes = [];
   const plugin = {
     app: { workspace: {} },
-    captureDestination: async () => null,
+    captureDestination: async (fields) => ({ destination: fields.project }),
     createTask: async (fields, id, body = '') => {
       const task = { meta: { ...fields, id: 'new' }, body };
       writes.push(task);

@@ -43,7 +43,7 @@ try {
         settings: { enableWaiting: true },
         app: { workspace: {} },
         renderTaskNotes: window.renderTaskNotesFixture,
-        captureDestination: async () => null,
+        captureDestination: async (fields) => ({ destination: fields.project }),
         createTask: async (meta, id, body) => {
           window.waitingOptionSaved = { meta, body };
           return window.waitingOptionSaved;

@@ -41,6 +41,8 @@ try {
   for (const width of [720, 390, 320]) {
     await page.setViewportSize({ width, height: 844 });
     const summary = page.locator('summary');
+    const collapse = page.getByRole('button', { name: 'Collapse', exact: true });
+    assert.equal(await collapse.isVisible(), false);
     await summary.focus();
     await summary.press('Enter');
     assert.equal(await page.locator('details').getAttribute('open'), '');
@@ -51,9 +53,10 @@ try {
     );
     await page.locator('.ot-task-conflict-file a').last().click();
     assert.match(await page.evaluate(() => window.openedCopy), /another device/);
-    await summary.focus();
-    await summary.press('Enter');
+    await collapse.focus();
+    await collapse.press('Space');
     assert.equal(await page.locator('details').getAttribute('open'), null);
+    assert.ok(await summary.evaluate((el) => el === document.activeElement));
   }
   console.log(
     'PASS WebKit fixture: notice at 720/390/320 px, keyboard disclosure, long filenames and review links.',

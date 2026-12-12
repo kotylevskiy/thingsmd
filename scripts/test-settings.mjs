@@ -29,6 +29,45 @@ try {
       ),
     'Vault time zone',
   );
+  const destination = settingsPage.getByLabel('Default capture destination', { exact: true });
+  await destination.selectOption('inbox');
+  await waitForAsync(
+    page,
+    async () =>
+      (await app.plugins.getPlugin('thingsmd').loadData())?.captureDestination === 'inbox',
+  );
+  const enabled = await page.evaluate(
+    () => app.internalPlugins.getPluginById('daily-notes').enabled,
+  );
+  try {
+    await page.evaluate(() => app.internalPlugins.getPluginById('daily-notes').disable(false));
+    await destination.selectOption('daily-note');
+    assert.equal(await destination.inputValue(), 'inbox');
+    assert.equal(
+      await page.evaluate(
+        async () => (await app.plugins.getPlugin('thingsmd').loadData()).captureDestination,
+      ),
+      'inbox',
+    );
+    await page.evaluate(() => app.internalPlugins.getPluginById('daily-notes').enable(false));
+    await destination.selectOption('daily-note');
+    await waitForAsync(
+      page,
+      async () =>
+        (await app.plugins.getPlugin('thingsmd').loadData())?.captureDestination === 'daily-note',
+    );
+    await destination.selectOption('inbox');
+    await waitForAsync(
+      page,
+      async () =>
+        (await app.plugins.getPlugin('thingsmd').loadData())?.captureDestination === 'inbox',
+    );
+  } finally {
+    if (!enabled)
+      await page.evaluate(() => app.internalPlugins.getPluginById('daily-notes').disable(false));
+    else if (!(await page.evaluate(() => app.internalPlugins.getPluginById('daily-notes').enabled)))
+      await page.evaluate(() => app.internalPlugins.getPluginById('daily-notes').enable(false));
+  }
   assert.equal(
     await settingsPage.getByLabel('Vault time zone', { exact: true }).inputValue(),
     original.timeZone,

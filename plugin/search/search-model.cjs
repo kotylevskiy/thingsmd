@@ -1,12 +1,12 @@
 const { isFinished } = require('../tasks/task-status.cjs');
-const { isLogged, inList } = require('../tasks/model.cjs');
+const { inList } = require('../tasks/model.cjs');
 const { PAGES: LISTS, isListAvailable } = require('../lists/lists.cjs');
 const { dayKey: vaultDay } = require('../shared/vault-time.cjs');
 const listTitles = new Map(LISTS.map(([page, title]) => [page, title]));
-function search(records, query, { broad = false, today, settings = {} } = {}) {
+function search(records, query, { today, settings = {} } = {}) {
   const projects = records.filter((r) => r.meta.type === 'thingsmd-project');
-  const normalized = query.toLocaleLowerCase();
-  const words = normalized.trim().split(/\s+/).filter(Boolean);
+  const normalized = query.trim().toLocaleLowerCase();
+  const words = normalized.split(/\s+/).filter(Boolean);
   const matches = (value) => {
     const text = String(value).toLocaleLowerCase();
     return words.every((word) => text.includes(word));
@@ -17,14 +17,10 @@ function search(records, query, { broad = false, today, settings = {} } = {}) {
     if (matches(title)) results.push({ kind: 'list', title, icon, page, context: 'List' });
   }
   const vaultToday = settings.timeZone ? vaultDay(new Date(), settings.timeZone) : today;
-  const tasks = records.filter(
-    (r) =>
-      r.meta.type === 'thingsmd-task' &&
-      !r.meta.deleted &&
-      (broad || !isLogged(r.meta, vaultToday, settings.logbook, settings.timeZone)),
-  );
-  const linkedProjects = new Set(tasks.map((task) => task.meta.project));
-  const referencedProjects = new Set(tasks.flatMap((task) => task.references || []));
+  const tasks = records.filter((r) => r.meta.type === 'thingsmd-task');
+  const activeTasks = tasks.filter((t) => !t.meta.deleted);
+  const linkedProjects = new Set(activeTasks.map((task) => task.meta.project));
+  const referencedProjects = new Set(activeTasks.flatMap((task) => task.references || []));
   const projectTitles = new Map();
   const projectPaths = new Map();
   for (const p of projects) {
@@ -47,12 +43,23 @@ function search(records, query, { broad = false, today, settings = {} } = {}) {
         context: 'Project',
       });
   }
+  const includeTrash = isListAvailable('trash', settings);
   for (const t of tasks) {
-    const text = [
-      t.meta.title,
-      ...(broad ? [t.body, ...(t.meta.checklist || []).map((c) => c.text)] : []),
-    ].join('\n');
+    if (t.meta.deleted && !includeTrash) continue;
+    const text = [t.meta.title, t.body, ...(t.meta.checklist || []).map((c) => c.text)].join('\n');
     if (!matches(text)) continue;
+    if (t.meta.deleted) {
+      results.push({
+        kind: 'task',
+        title: t.meta.title || 'New task',
+        icon: 'trash-2',
+        id: t.meta.id,
+        path: null,
+        page: 'trash',
+        context: listTitles.get('trash'),
+      });
+      continue;
+    }
     const page =
       ['logbook', 'waiting', 'repeating', 'today', 'someday', 'upcoming', 'inbox', 'anytime'].find(
         (p) =>
@@ -90,10 +97,17 @@ function search(records, query, { broad = false, today, settings = {} } = {}) {
   const ranks = new Map();
   for (const { title } of results) {
     const key = title.toLocaleLowerCase();
-    ranks.set(title, key === normalized ? 0 : key.startsWith(normalized) ? 1 : 2);
+    ranks.set(
+      title,
+      key === normalized ? 0 : key.startsWith(normalized) ? 1 : matches(key) ? 2 : 3,
+    );
   }
+  const inTrash = (r) => r.kind === 'task' && r.page === 'trash';
   return results.sort(
-    (a, b) => ranks.get(a.title) - ranks.get(b.title) || a.title.localeCompare(b.title),
+    (a, b) =>
+      Number(inTrash(a)) - Number(inTrash(b)) ||
+      ranks.get(a.title) - ranks.get(b.title) ||
+      a.title.localeCompare(b.title),
   );
 }
 module.exports = { search };

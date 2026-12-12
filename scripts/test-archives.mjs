@@ -58,9 +58,7 @@ try {
     await openNote(mode);
     const row = active.locator('.ot-native:not(.ot-hidden-task) .ot-task:visible');
     await row.waitFor();
-    // Reading-view clicks now open editing. Focus the collapsed card directly
-    // to exercise its keyboard deletion shortcut rather than its text input.
-    await row.focus();
+    await row.locator('.ot-task-title').click();
     await row.press(key);
     await row.waitFor({ state: 'hidden' });
     assert.equal((await record()).meta.deleted, true);

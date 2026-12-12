@@ -1,4 +1,5 @@
 const { PluginSettingTab, Setting, Notice, Platform } = require('obsidian');
+const { requireDailyNotes } = require('../tasks/daily-capture.cjs');
 const { WEEK_START_OPTIONS } = require('./settings-model.cjs');
 
 module.exports = function installSettingsUI(plugin) {
@@ -22,9 +23,15 @@ module.exports = function installSettingsUI(plugin) {
         .addDropdown((d) => {
           d.addOption('inbox', 'Inbox').addOption('daily-note', 'Daily note');
           d.selectEl.setAttribute('aria-label', 'Default capture destination');
-          d.setValue(plugin.settings.captureDestination).onChange((v) =>
-            plugin.updateSettings({ captureDestination: v }).catch((e) => new Notice(e.message)),
-          );
+          d.setValue(plugin.settings.captureDestination).onChange(async (value) => {
+            try {
+              if (value === 'daily-note') requireDailyNotes(plugin.app);
+              await plugin.updateSettings({ captureDestination: value });
+            } catch (error) {
+              d.setValue(plugin.settings.captureDestination);
+              new Notice(error.message);
+            }
+          });
         });
       if (Platform.isDesktopApp && !Platform.isMobile)
         this.disposeHotkey = require('./global-hotkey-setting.cjs')(plugin, this.containerEl);
@@ -177,26 +184,6 @@ module.exports = function installSettingsUI(plugin) {
             plugin.updateSettings({ trashRetention: v }).catch((e) => new Notice(e.message)),
           );
         });
-      const mobileNavigation = new Setting(this.containerEl)
-        .setName('Use task actions in mobile navigation')
-        .setDesc(
-          'Replace New note with New task and Search with Search Tasks in the mobile bottom bar.',
-        )
-        .addToggle((toggle) => {
-          toggle.toggleEl.setAttribute('aria-label', 'Use task actions in mobile navigation');
-          toggle.setValue(plugin.settings.mobileTaskNavigation).onChange(async (value) => {
-            try {
-              await plugin.updateSettings({ mobileTaskNavigation: value });
-            } catch (error) {
-              toggle.setValue(plugin.settings.mobileTaskNavigation);
-              new Notice(error.message);
-            }
-          });
-        });
-      mobileNavigation.nameEl.createSpan({
-        cls: 'flair ot-setting-badge',
-        text: 'Experimental',
-      });
       new Setting(this.containerEl)
         .setName('First day of the week')
         .setDesc(

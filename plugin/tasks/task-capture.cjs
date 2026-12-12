@@ -149,8 +149,7 @@ class TaskCapture extends Modal {
         // Markdown task in one write. Opening notes explicitly creates its file.
         for (const input of this.contentEl.querySelectorAll('input,textarea,button'))
           input.disabled = true;
-        const destination =
-          this.fields.project || (await this.plugin.captureDestination(this.fields));
+        const { destination, inboxFallback } = await this.plugin.captureDestination(this.fields);
         const fields = {
           ...this.fields,
           ...values,
@@ -172,6 +171,7 @@ class TaskCapture extends Modal {
             (await this.plugin.taskRecords()).find((t) => t.meta.id === this.createdTask.meta.id) ||
             this.createdTask;
         }
+        if (inboxFallback) await this.plugin.updateSettings({ captureDestination: 'inbox' });
         super.close();
         const view = this.app.workspace.activeLeaf?.view;
         if (view?.getViewType() === 'thingsmd-project-view') {
@@ -190,6 +190,7 @@ class TaskCapture extends Modal {
             row.focus();
           }
         }
+        if (inboxFallback) await this.plugin.showInboxFallback(this.createdTask);
         return true;
       } catch (error) {
         for (const input of this.contentEl.querySelectorAll('input,textarea,button'))

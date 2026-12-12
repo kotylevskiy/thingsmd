@@ -25,7 +25,7 @@ module.exports = function renderTaskConflictNotice(parent, tasks, plugin) {
     text: 'Using one version per task. Other copies are preserved.',
   });
   const details = notice.createEl('details', { cls: 'ot-task-conflict-details' });
-  details.createEl('summary', { text: 'Review copies' });
+  const summary = details.createEl('summary', { text: 'Review copies' });
   for (const task of tasks) {
     const group = details.createDiv('ot-task-conflict-group');
     group.createDiv({ cls: 'ot-task-conflict-title', text: task.meta.title || 'Untitled task' });
@@ -50,5 +50,14 @@ module.exports = function renderTaskConflictNotice(parent, tasks, plugin) {
       };
     }
   }
+  const collapse = details.createEl('button', {
+    cls: 'ot-task-conflict-collapse',
+    text: 'Collapse',
+    attr: { type: 'button' },
+  });
+  collapse.onclick = () => {
+    details.open = false;
+    summary.focus();
+  };
   return notice;
 };

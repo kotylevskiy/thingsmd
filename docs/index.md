@@ -12,24 +12,26 @@ In Obsidian, go to **Settings → Community plugins → Browse**, search for **T
 
 ## Tasks
 
-In any note, type `+` and press **Space** on a blank line in Live Preview to create a task. While editing the title, press **Tab** to edit the description.
+1. In Live Preview, type `+` on a blank line and press **Space** to create a task.
+2. Enter a title, then press **Tab** to edit the description. By default, the task note opens in a new tab.
+3. When you’re done editing, close the new tab to return to your previous tab. Obsidian saves your changes automatically.
 
-The **ThingsMD: New task** command also files a task in the current project note.
+You can also use **ThingsMD: New task** to add a task to the current note.
+
+On desktop, click a task once to select it. To edit it, double-click the task or press **Enter** while it’s selected. On mobile, tap an active task to edit it.
 
 ### Task capture
 
-On desktop, set **Global capture shortcut** in ThingsMD settings to capture from another app while the vault is open in the background.
+- **On desktop**, set a **Global capture shortcut** in ThingsMD settings. With your vault open in the background, press the shortcut from another app to open Quick Capture.
+- In a new desktop tab, choose **New task** beneath **New note** to open the full task note.
+- **On mobile**, tap **+** in Obsidian’s bottom bar, then choose **New task** beneath **New note**. The full task note opens in the same tab, where you can enter a title and a Markdown description.
 
 {% include screenshot.html name="quick-capture" width=600 height=192 alt="ThingsMD’s Quick Capture popup with a task title, notes field, and scheduling controls" %}
 
-Set **Default capture destination** in **Settings → ThingsMD** to choose where quick captures land.
+To choose where captured tasks go, open **Settings → ThingsMD** and set **Default capture destination**.
 
-- **Inbox (default)** collects new tasks in one place so you can review, schedule, or move them to a project later.
-- **Daily note** adds each captured task to today’s note alongside your other entries. Enable Obsidian’s **Daily notes** core plugin first. ThingsMD hides the Inbox list and creates today’s note when needed.
-
-### Capture on mobile
-
-Enable **Use task actions in mobile navigation** to replace **New note** and **Search** with **New task** and **Search Tasks** in the bottom navigation bar.
+- **Inbox (default)** keeps captured tasks in one place so you can review them, schedule them, or move them to a project later.
+- **Daily note** adds captured tasks to today’s note and creates the note if needed. Enable Obsidian’s **Daily notes** core plugin before choosing this option. Choosing **Daily note** also hides the Inbox list. If you later turn off **Daily notes**, your next capture uses **Inbox**. ThingsMD restores Inbox as your default and shows a confirmation.
 
 ### Repeating tasks
 {: #repeating-tasks }
@@ -56,7 +58,9 @@ The **progress pie** is the small circle beside a project note in the File Explo
 
 ## Search
 
-Use **ThingsMD: Quick Find** to search list, project, and task titles. **Continue Search** also searches descriptions, checklists, and the Logbook.
+Open **ThingsMD: Quick find** and type to search list and project titles, task titles, descriptions, and checklists, including tasks in the Logbook. Title matches appear first, and matching tasks in Trash appear last. An empty search shows your available lists.
+
+Click a result, or use the arrow keys and press **Enter**. Choosing a task scrolls to its row and briefly highlights it. If a task appears in several notes, choose the result for the note you want.
 
 ## Logbook and Trash
 {: #logbook-and-trash }
@@ -151,11 +155,11 @@ If you already sync your vault with **Syncthing** or **Resilio Sync**, include y
 
 When files share a task ID, ThingsMD shows a conflict notice and uses one copy. It prefers `<id>.md`, then the shortest filename, with ties resolved by filename and path.
 
-1. Expand **Review copies** and open **In use** and **Extra copy**.
+1. Expand **Review copies**. Click the filenames beside **In use** and **Extra copy** to compare their contents.
 2. Copy any changes you want to keep to the task in use.
 3. Check that the embeds point to that task, then remove the extra file.
 
-{% include screenshot.html name="conflict" width=1150 height=590 alt="Today lists both the task file in use and an extra copy in the expanded Review copies notice" %}
+{% include screenshot.html name="conflict" width=724 height=231 alt="Expanded conflict notice showing the file in use, an extra copy, and the Collapse link below both filenames" %}
 
 If another device changes a field you’re editing, ThingsMD stops the save. Copy your draft, reopen the task, and reapply your changes.
 

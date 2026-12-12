@@ -21,6 +21,39 @@ const openUri = (params) =>
     );
   }, params);
 try {
+  const tab = await page.evaluate(async () => {
+    const leaf = app.workspace.getLeaf('tab');
+    await leaf.setViewState({ type: 'empty', active: true });
+    return leaf.id;
+  });
+  try {
+    const actions = page.locator('.workspace-leaf.mod-active .empty-state-action-list');
+    const button = actions.getByRole('button', { name: 'New task', exact: true });
+    await button.waitFor();
+    assert.equal(
+      await button.evaluate((el) => el.previousElementSibling.getAttribute('aria-label')),
+      'New note',
+    );
+    await actions.screenshot({ path: 'artifacts/desktop-new-tab-task.png' });
+    await button.click();
+    const taskTitle = page.locator(
+      '.workspace-leaf.mod-active .inline-title.ot-task-note-title:visible',
+    );
+    await taskTitle.waitFor();
+    assert.equal(await page.evaluate(() => app.workspace.activeLeaf.id), tab);
+    await taskTitle.fill(prefix + ' new tab');
+    await taskTitle.press('Enter');
+    await waitForAsync(
+      page,
+      async (title) =>
+        (await app.plugins.getPlugin('thingsmd').taskRecords()).some(
+          (t) => t.meta.title === title && !t.meta.project,
+        ),
+      prefix + ' new tab',
+    );
+  } finally {
+    await page.evaluate((id) => app.workspace.getLeafById(id)?.detach(), tab);
+  }
   assert.equal(
     await page.evaluate(() => {
       const plugin = app.plugins.getPlugin('thingsmd');

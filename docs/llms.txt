@@ -12,7 +12,7 @@ layout: null
 - **Turn any note into a project.** Type `+` followed by Space on a blank line in Live Preview to create a task right next to your plans and reference material. See project progress in the sidebar.
 - **Plan with familiar GTD lists.** Collect ideas in Inbox, choose what to work on in Today, set tasks aside for This Evening, and see what's ahead in Upcoming. Use Someday for ideas you haven't committed to yet.
 - **Organize work with task cards and drag and drop.** Add descriptions, checklists, start dates, deadlines, and repeat rules. Drag tasks to reorder them in a note or reschedule them in Upcoming.
-- **Capture an idea while it's fresh.** Use the Obsidian command palette or configure a global desktop shortcut to open Quick Capture while another app is active.
+- **Capture an idea while it's fresh.** Use the Obsidian command palette or configure a global desktop shortcut to open Quick Capture while another app is active. On desktop or mobile, choose **New task** in a new tab to open a full task note.
 - **Plan around your appointments.** Subscribe to calendars to see read-only events alongside tasks in Today and Upcoming.
 - **Carry your tasks across devices.** Use ThingsMD on desktop and mobile and sync with Obsidian Sync, Syncthing, or Resilio Sync. ThingsMD flags conflicting task copies for review.
 
@@ -25,6 +25,7 @@ ThingsMD requires Obsidian {{ copy.product.min_obsidian_version }} or later. Eac
 - [ThingsMD overview and walkthrough]({{ home }}): Product overview, feature walkthrough, and documentation.
 - [Create and schedule tasks]({{ home }}#tasks): Inline task creation, capture, checklists, and repeating tasks.
 - [Use Obsidian notes as projects]({{ home }}#projects): Embed tasks and show project progress in the sidebar.
+- [Find a task]({{ home }}#search): Quick find searches titles, descriptions, checklists, and the Logbook and selects the matching row. Matches in Trash appear last.
 - [Subscribe to calendars]({{ home }}#calendars): Supported ICS feeds, provider setup, and where calendar data is stored.
 - [Set up hotkeys]({{ home }}#hotkeys): Obsidian command shortcuts for Today, This Evening, and Duplicate.
 - [Sync tasks and resolve conflicts]({{ home }}#sync): Vault sync, task copies, and conflict resolution.
