@@ -23,8 +23,7 @@ On desktop, click a task once to select it. To edit it, double-click the task or
 ### Task capture
 
 - **On desktop**, set a **Global capture shortcut** in ThingsMD settings. With your vault open in the background, press the shortcut from another app to open Quick Capture.
-- In a new desktop tab, choose **New task** beneath **New note** to open the full task note.
-- **On mobile**, tap **+** in Obsidian’s bottom bar, then choose **New task** beneath **New note**. The full task note opens in the same tab, where you can enter a title and a Markdown description.
+- **On mobile** or desktop, tap **+** in Obsidian’s bottom bar, then choose **New task** beneath **New note**. The full task note opens in the same tab, where you can enter a title and a Markdown description.
 
 {% include screenshot.html name="quick-capture" width=600 height=192 alt="ThingsMD’s Quick Capture popup with a task title, notes field, and scheduling controls" %}
 
@@ -58,7 +57,7 @@ The **progress pie** is the small circle beside a project note in the File Explo
 
 ## Search
 
-Open **ThingsMD: Quick find** and type to search list and project titles, task titles, descriptions, and checklists, including tasks in the Logbook. Title matches appear first, and matching tasks in Trash appear last. An empty search shows your available lists.
+Open **ThingsMD: Quick find** and type to search list and project titles, task titles, descriptions, and checklists, including tasks in the Logbook. Title matches appear first. An empty search shows your available lists.
 
 Click a result, or use the arrow keys and press **Enter**. Choosing a task scrolls to its row and briefly highlights it. If a task appears in several notes, choose the result for the note you want.
 
