@@ -336,6 +336,23 @@ try {
   );
   assert.equal(c.meta.repeat.next, null);
   assert.equal(c.meta.repeat.waitingFor, completion.copy);
+  // A legacy template can point directly at an unfinished copy in Trash.
+  // The next occurrence must still reach Today without restoring that copy.
+  const successor = await page.evaluate(async (id) => {
+    const p = app.plugins.getPlugin('thingsmd');
+    const tasks = await p.taskRecords();
+    const copy = tasks.find((t) => t.meta.repeatSource === id && !t.file.virtual);
+    await p.patchTask(copy, {
+      status: 'todo',
+      deleted: true,
+      deletedAt: '2020-06-01T12:00:00Z',
+    });
+    const next = (await p.taskRecords()).find((t) => t.meta.repeatSource === id && t.file.virtual);
+    await p.openList('today');
+    return next?.meta.id;
+  }, legacy.series[1]);
+  assert.ok(successor?.endsWith('-2020-06-08'));
+  await active.locator(`.ot-task[data-task-id="${successor}"]`).waitFor();
   console.log(
     'PASS: rule dialog, deadline offsets, early completion, template/checklist separation, pause/resume, next copy, copy-to-template navigation, exception rescheduling, end date, and reload idempotency.',
   );

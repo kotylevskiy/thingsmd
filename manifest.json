@@ -1,7 +1,7 @@
 {
   "id": "thingsmd",
   "name": "ThingsMD",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "minAppVersion": "1.11.5",
   "description": "Things-inspired personal task manager with native Markdown notes and inline task cards.",
   "author": "Arthur Kotylevskiy",

@@ -40,7 +40,7 @@ Choose **Repeat…** in the task menu or run **ThingsMD: Create or edit repeatin
 {% include screenshot.html name="repeat-options" width=440 height=634 alt="Repeat dialog with both modes, a weekly schedule, the next date, an end setting, and a deadline with two days of lead time" %}
 
 - **Regularly** follows a fixed schedule even if earlier copies are unfinished.
-- **After Completion** schedules the next copy when you finish or cancel the current one.
+- **After Completion** schedules the next copy when you finish or cancel the current one. Moving an unfinished copy to Trash skips it and keeps the series going. For example, if a task repeats one day after completion and you delete today's copy, the next one appears tomorrow. Deleting a completed copy doesn't change the schedule.
 - **Add deadlines** sets a due date for each copy. With two days of lead time, a task due Friday becomes available on Wednesday.
 
 Use the **ThingsMD: Show Repeating** command to edit or pause templates. From an occurrence, choose **Show repeating template**. Each copy has its own status and inherits the template’s description, unchecked checklist items, and project placements.

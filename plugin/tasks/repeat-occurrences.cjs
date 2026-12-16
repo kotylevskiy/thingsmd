@@ -6,6 +6,20 @@ const { applySchedulePolicy } = require('./task-schedule.cjs');
 
 const validId = (value) => typeof value === 'string' && /^[a-zA-Z0-9_-]+$/.test(value);
 
+// Trashing an open copy skips it. Trashing a finished copy later must not
+// move the series away from its original completion day.
+function advanceWaiting(rule, meta, timeZone) {
+  const skipped = meta?.deleted && !isFinished(meta);
+  const value = skipped ? meta.deletedAt : isFinished(meta) && meta.completed;
+  if (!value) return rule;
+  const stamp = new Date(value);
+  if (!Number.isFinite(+stamp)) return rule;
+  const day = dayKey(stamp, timeZone);
+  // An early skip must not reuse the deleted occurrence's date-based ID.
+  const after = skipped && meta.repeatDate > day ? meta.repeatDate : day;
+  return { ...rule, waitingFor: null, next: nextDate(rule, after) };
+}
+
 function occurrence(template, rule, timeZone) {
   const nominal = rule.next;
   const id = `repeat-${template.meta.id}-${rule.epoch}-${nominal}`;
@@ -114,17 +128,8 @@ function projectOccurrences(records, today, timeZone) {
       rule = { ...rule, waitingFor: previous.meta.id, next: null };
     while (true) {
       if (rule.waitingFor) {
-        const last = byId.get(rule.waitingFor);
-        const stamp = new Date(last?.meta.completed);
-        if (
-          !isFinished(last?.meta) ||
-          last.meta.deleted ||
-          !last.meta.completed ||
-          !Number.isFinite(+stamp)
-        )
-          break;
-        const next = nextDate(rule, dayKey(stamp, timeZone));
-        rule = { ...rule, waitingFor: null, next };
+        rule = advanceWaiting(rule, byId.get(rule.waitingFor)?.meta, timeZone);
+        if (rule.waitingFor) break;
       }
       if (!rule.next || availableDate(rule) > today) break;
       if (visited.has(rule.next)) break;
@@ -166,4 +171,4 @@ function preservePending(raw, projected, next, timeZone) {
     },
   };
 }
-module.exports = { occurrence, projectOccurrences, preservePending };
+module.exports = { occurrence, projectOccurrences, preservePending, advanceWaiting };

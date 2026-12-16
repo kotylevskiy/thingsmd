@@ -431,6 +431,51 @@ test('completion-based repetition advances from cancellation and waits again on 
   }
 });
 
+test('a stored waiting rule skips a trashed copy once and honors restore before action', async () => {
+  const f = fixture({ mode: 'completion' });
+  f.plugin.settings = { timeZone: 'Europe/Moscow' };
+  const copy = await f.api.createNext('template');
+  copy.meta.deleted = true;
+  copy.meta.deletedAt = '2026-10-03T22:00:00Z';
+  f.save(copy);
+  await f.advance(new Date('2026-10-04T12:00:00Z'));
+  assert.equal(f.get().meta.repeat.next, '2026-10-05');
+  await f.advance(new Date('2026-10-10T12:00:00Z'));
+  const pending = () => f.copies().filter((t) => !t.meta.deleted);
+  assert.deepEqual(
+    pending().map((t) => t.meta.repeatDate),
+    ['2026-10-05'],
+  );
+  assert.equal(pending()[0].file.virtual, true);
+  copy.meta.deleted = false;
+  f.save(copy);
+  assert.deepEqual(
+    pending().map((t) => t.meta.id),
+    [copy.meta.id],
+  );
+  assert.equal(f.get().meta.repeat.waitingFor, copy.meta.id);
+});
+
+test('trashing a finished copy keeps the original completion date and end limit', async () => {
+  const f = fixture({ mode: 'completion', end: '2026-10-02' });
+  await f.advance(new Date('2026-10-06T12:00:00'));
+  const first = f.copies()[0];
+  Object.assign(first.meta, {
+    status: 'done',
+    completed: '2026-10-01T12:00:00',
+    deleted: true,
+    deletedAt: '2026-10-04T12:00:00',
+  });
+  f.save(first);
+  const last = f.copies().find((t) => !t.meta.deleted);
+  assert.equal(last.meta.repeatDate, '2026-10-02');
+  Object.assign(last.meta, { deleted: true, deletedAt: '2026-10-05T12:00:00' });
+  f.save(last);
+  assert.equal(f.get().meta.repeat.waitingFor, null);
+  assert.equal(f.get().meta.repeat.next, null);
+  assert.equal(f.copies().length, 2);
+});
+
 test('reopening an earlier completion preserves a successor already acted on', async () => {
   const f = fixture({ mode: 'completion', unit: 'week' });
   await f.advance(new Date('2026-10-01T12:00:00'));

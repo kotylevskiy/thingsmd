@@ -1,4 +1,6 @@
 const { isFinished } = require('./task-status.cjs');
+const { advanceWaiting } = require('./repeat-occurrences.cjs');
+const { availableDate } = require('./repeat-model.cjs');
 const { rollbackNotes, recoveryError } = require('../shared/note-rollback.cjs');
 const { trashExpired, plannedLogAt } = require('./archive-policy.cjs');
 const { isLogged } = require('./model.cjs');
@@ -47,6 +49,16 @@ module.exports = function installArchives(plugin, hasOpenDraft) {
           );
           if (template) {
             await plugin.update(template.file, (record) => {
+              // Paused templates skip projection. Save the skip before purge
+              // removes the only record of when the copy was deleted.
+              const rule = record.meta.repeat;
+              if (rule?.waitingFor === current.meta.id) {
+                const repeat = advanceWaiting(rule, current.meta, plugin.settings.timeZone);
+                record = {
+                  ...record,
+                  meta: { ...record.meta, repeat, when: availableDate(repeat) },
+                };
+              }
               const history = record.meta.repeatHistory;
               if (!history) return record;
               return {
